@@ -1,0 +1,216 @@
+import { useState } from "react";
+import { ArrowLeft, Check, Loader2, Plus } from "lucide-react";
+import { useCreateAccount } from "@/hooks/useMetaQueries";
+import type { Account, AccountType, Category } from "@/types/api";
+
+interface AccountCategoryPickerProps {
+  accounts: Account[];
+  categories: Category[];
+  selectedAccountId: string | null;
+  selectedCategoryId: string;
+  onSelectAccount: (accountId: string | null) => void;
+  onSelectCategory: (categoryId: string) => void;
+  onClose: () => void;
+}
+
+const ACCOUNT_TYPES: Array<{ value: AccountType; label: string; icon: string }> = [
+  { value: "card", label: "Card", icon: "💳" },
+  { value: "bank", label: "Bank", icon: "🏦" },
+  { value: "cash", label: "Cash", icon: "💵" },
+  { value: "wallet", label: "Wallet", icon: "👛" },
+];
+
+export function AccountCategoryPicker({
+  accounts,
+  categories,
+  selectedAccountId,
+  selectedCategoryId,
+  onSelectAccount,
+  onSelectCategory,
+  onClose,
+}: AccountCategoryPickerProps) {
+  const [showAddAccount, setShowAddAccount] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newType, setNewType] = useState<AccountType>("card");
+  const [newIcon, setNewIcon] = useState("💳");
+  const [accountError, setAccountError] = useState<string | null>(null);
+
+  const createAccount = useCreateAccount();
+
+  const handleCreateAccount = async () => {
+    const trimmed = newName.trim();
+    if (!trimmed) {
+      setAccountError("Enter an account name");
+      return;
+    }
+    setAccountError(null);
+    try {
+      const created = await createAccount.mutateAsync({
+        name: trimmed,
+        type: newType,
+        icon: newIcon,
+        is_default: accounts.length === 0,
+      });
+      onSelectAccount(created.id);
+      setNewName("");
+      setShowAddAccount(false);
+    } catch (err) {
+      setAccountError(
+        err instanceof Error ? err.message : "Could not create account."
+      );
+    }
+  };
+
+  return (
+    <div className="flex max-h-[72dvh] flex-col">
+      <div className="mb-4 flex items-center justify-between">
+        <button
+          type="button"
+          onClick={onClose}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 hover:text-neutral-950"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Done
+        </button>
+        <span className="text-sm font-semibold text-neutral-950">
+          Account &amp; Category
+        </span>
+        <span className="w-12" />
+      </div>
+
+      <div className="space-y-5 overflow-y-auto pb-2">
+        {/* Accounts section */}
+        <div>
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+              Account
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowAddAccount((prev) => !prev)}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-neutral-950"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Account
+            </button>
+          </div>
+
+          {showAddAccount && (
+            <div className="mb-3 space-y-2.5 rounded-2xl bg-[#F5F5F7] p-3">
+              <div className="flex gap-1.5">
+                {ACCOUNT_TYPES.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      setNewType(opt.value);
+                      setNewIcon(opt.icon);
+                    }}
+                    className={`flex-1 rounded-xl py-1.5 text-xs font-medium transition ${
+                      newType === opt.value
+                        ? "bg-white text-neutral-950 shadow-xs"
+                        : "text-neutral-500"
+                    }`}
+                  >
+                    {opt.icon} {opt.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="e.g. HDFC Credit, Cash, UPI"
+                  className="h-10 flex-1 rounded-xl bg-white px-3 text-sm text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-neutral-950"
+                />
+                <button
+                  type="button"
+                  disabled={createAccount.isPending}
+                  onClick={() => void handleCreateAccount()}
+                  className="flex h-10 items-center justify-center rounded-xl bg-[#0A0A0A] px-3.5 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  {createAccount.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    "Add"
+                  )}
+                </button>
+              </div>
+              {accountError && (
+                <p className="text-xs text-red-600">{accountError}</p>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => onSelectAccount(null)}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition ${
+                selectedAccountId === null
+                  ? "bg-[#0A0A0A] text-white"
+                  : "bg-[#F5F5F7] text-neutral-700"
+              }`}
+            >
+              No Account
+              {selectedAccountId === null && <Check className="h-3.5 w-3.5" />}
+            </button>
+
+            {accounts.map((acc) => {
+              const selected = acc.id === selectedAccountId;
+              return (
+                <button
+                  key={acc.id}
+                  type="button"
+                  onClick={() => onSelectAccount(acc.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition ${
+                    selected
+                      ? "bg-[#0A0A0A] text-white"
+                      : "bg-[#F5F5F7] text-neutral-700"
+                  }`}
+                >
+                  <span>{acc.icon}</span>
+                  <span>{acc.name}</span>
+                  {selected && <Check className="h-3.5 w-3.5" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Categories grid */}
+        <div>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-neutral-400">
+            Category
+          </p>
+          <div className="grid grid-cols-3 gap-2">
+            {categories.map((cat) => {
+              const selected = cat.id === selectedCategoryId;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectCategory(cat.id);
+                    onClose();
+                  }}
+                  className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-2 py-3 text-center transition active:scale-95 ${
+                    selected
+                      ? "bg-[#0A0A0A] text-white"
+                      : "bg-[#F5F5F7] text-neutral-900"
+                  }`}
+                >
+                  <span className="text-xl leading-none">{cat.emoji}</span>
+                  <span className="line-clamp-1 text-[11px] font-medium">
+                    {cat.name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

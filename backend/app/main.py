@@ -1,0 +1,90 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, Response, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+
+from app.api.v1 import api_router
+from app.core.config import settings
+from app.core.database import AsyncSessionLocal, engine
+from app.core.redis import close_redis_client, get_redis_client
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Manage startup and shutdown resources."""
+    yield
+    await close_redis_client()
+    await engine.dispose()
+
+
+def create_app() -> FastAPI:
+    """Create and configure the FastAPI application instance."""
+    app = FastAPI(
+        title=settings.PROJECT_NAME,
+        version="0.1.0",
+        docs_url=None if settings.is_production else "/docs",
+        redoc_url=None if settings.is_production else "/redoc",
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.middleware("http")
+    async def add_security_headers(request: Request, call_next) -> Response:
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault(
+            "Referrer-Policy", "strict-origin-when-cross-origin"
+        )
+        return response
+
+    app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+
+    @app.get("/health", tags=["health"])
+    async def health_check() -> dict[str, str]:
+        return {"status": "ok", "environment": settings.ENVIRONMENT}
+
+    @app.get("/health/ready", tags=["health"])
+    async def readiness_check() -> JSONResponse:
+        """Verify PostgreSQL and Redis connectivity for Render readiness probes."""
+        checks: dict[str, str] = {}
+        try:
+            async with AsyncSessionLocal() as session:
+                await session.execute(text("SELECT 1"))
+            checks["database"] = "ok"
+        except Exception:
+            checks["database"] = "error"
+
+        try:
+            redis = get_redis_client()
+            await redis.ping()
+            checks["redis"] = "ok"
+        except Exception:
+            checks["redis"] = "error"
+
+        healthy = all(val == "ok" for val in checks.values())
+        return JSONResponse(
+            status_code=(
+                status.HTTP_200_OK
+                if healthy
+                else status.HTTP_503_SERVICE_UNAVAILABLE
+            ),
+            content={
+                "status": "ready" if healthy else "degraded",
+                "checks": checks,
+            },
+        )
+
+    return app
+
+
+app = create_app()
