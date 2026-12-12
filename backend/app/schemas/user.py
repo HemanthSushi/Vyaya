@@ -3,6 +3,7 @@ import re
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 _CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
+_OTP_RE = re.compile(r"^\d{6}$")
 
 
 class UpdateProfileRequest(BaseModel):
@@ -39,3 +40,17 @@ class UpdateProfileRequest(BaseModel):
         ):
             raise ValueError("Primary and secondary currencies must be different.")
         return self
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+    otp: str = Field(min_length=6, max_length=6)
+
+    @field_validator("otp")
+    @classmethod
+    def validate_otp(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not _OTP_RE.fullmatch(cleaned):
+            raise ValueError("OTP must be a 6-digit numeric code.")
+        return cleaned

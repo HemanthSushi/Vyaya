@@ -26,6 +26,11 @@ class CategoryBreakdownItem(BaseModel):
 
 class AnalyticsResponse(BaseModel):
     period: Literal["week", "month", "year"]
+    offset: int
+    period_label: str
+    can_go_next: bool
+    active_year: int
+    active_month: int
     type: TransactionType
     primary_currency: str
     secondary_currency: str

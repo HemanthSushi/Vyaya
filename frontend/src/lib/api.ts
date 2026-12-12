@@ -112,3 +112,33 @@ export async function apiRequest<T>(
 
   return (await response.json()) as T;
 }
+
+export async function apiDownloadBlob(
+  path: string,
+  allowRetry = true
+): Promise<Blob> {
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
+    method: "GET",
+    credentials: "include",
+  });
+
+  if (response.status === 401 && allowRetry) {
+    const refreshed = await attemptTokenRefresh();
+    if (refreshed) {
+      return apiDownloadBlob(normalizedPath, false);
+    }
+  }
+
+  if (!response.ok) {
+    let errorBody: unknown = null;
+    try {
+      errorBody = await response.json();
+    } catch {
+      errorBody = null;
+    }
+    throw parseApiError(response.status, errorBody);
+  }
+
+  return await response.blob();
+}

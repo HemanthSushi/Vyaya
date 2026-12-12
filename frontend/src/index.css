@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @layer base {
   html,
   body {
@@ -7,8 +9,73 @@
     overscroll-behavior-y: contain;
     -webkit-tap-highlight-color: transparent;
   }
+
+  .dark {
+    color-scheme: dark;
+  }
 }
 
 .pb-safe {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+@keyframes shimmer-rotate {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.animate-shimmer-rotate {
+  animation: shimmer-rotate var(--speed, 3s) linear infinite;
+}
+
+.vyaya-bar-loader {
+  --bar-rest: rgba(10, 10, 10, 0.35);
+  --bar-peak: #0a0a0a;
+  display: flex;
+  align-items: center;
+}
+
+.dark .vyaya-bar-loader {
+  --bar-rest: rgba(255, 255, 255, 0.45);
+  --bar-peak: #ffffff;
+}
+
+.vyaya-bar {
+  display: inline-block;
+  width: 3px;
+  height: 20px;
+  background-color: var(--bar-rest);
+  border-radius: 10px;
+  animation: vyaya-scale-up4 1s linear infinite;
+}
+
+.vyaya-bar:nth-child(2) {
+  height: 35px;
+  margin: 0 5px;
+  animation-delay: 0.25s;
+}
+
+.vyaya-bar:nth-child(3) {
+  animation-delay: 0.5s;
+}
+
+@keyframes vyaya-scale-up4 {
+  20% {
+    background-color: var(--bar-peak);
+    transform: scaleY(1.5);
+  }
+
+  40% {
+    transform: scaleY(1);
+  }
 }

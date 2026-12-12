@@ -1,7 +1,8 @@
 import uuid
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, Enum as SAEnum, ForeignKey, Index, String, text
+from sqlalchemy import Boolean, Enum as SAEnum, ForeignKey, Index, Numeric, String, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -45,6 +46,12 @@ class Account(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         default=AccountType.CARD,
     )
     icon: Mapped[str] = mapped_column(String(16), nullable=False, default="💳", server_default="💳")
+    initial_balance: Mapped[Decimal] = mapped_column(
+        Numeric(14, 2),
+        nullable=False,
+        default=Decimal("0.00"),
+        server_default=text("0.00"),
+    )
     is_default: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,

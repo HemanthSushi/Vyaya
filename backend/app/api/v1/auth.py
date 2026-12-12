@@ -9,8 +9,10 @@ from app.core.redis import get_redis
 from app.models.user import User
 from app.schemas.auth import (
     AuthResponse,
+    ForgotPasswordRequest,
     MessageResponse,
     ResendOtpRequest,
+    ResetPasswordRequest,
     SignInRequest,
     SignUpRequest,
     SignUpResponse,
@@ -21,7 +23,9 @@ from app.services.auth_service import (
     TokenPair,
     authenticate_user,
     register_user,
+    request_password_reset,
     resend_signup_otp,
+    reset_password_with_otp,
     revoke_refresh_session,
     rotate_refresh_session,
     verify_signup_otp,
@@ -185,3 +189,38 @@ async def logout(
 async def me(current_user: User = Depends(get_current_user)) -> UserResponse:
     """Return the currently authenticated user profile."""
     return UserResponse.model_validate(current_user)
+
+
+@router.post("/forgot-password", response_model=MessageResponse)
+async def forgot_password(
+    payload: ForgotPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
+) -> MessageResponse:
+    """Send a 6-digit password reset code via Brevo email."""
+    await request_password_reset(db=db, redis=redis, email=payload.email)
+    return MessageResponse(
+        message="If an account exists for that email, a password reset code has been sent."
+    )
+
+
+@router.post("/reset-password", response_model=AuthResponse)
+async def reset_password(
+    payload: ResetPasswordRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
+) -> AuthResponse:
+    """Reset password using OTP and immediately sign the user in."""
+    user, tokens = await reset_password_with_otp(
+        db=db,
+        redis=redis,
+        email=payload.email,
+        otp=payload.otp,
+        new_password=payload.new_password,
+    )
+    _set_auth_cookies(response, tokens)
+    return AuthResponse(
+        message="Password updated successfully.",
+        user=UserResponse.model_validate(user),
+    )

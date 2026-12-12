@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -10,6 +11,9 @@ class AccountCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     type: AccountType = AccountType.CARD
     icon: str = Field(default="💳", min_length=1, max_length=16)
+    initial_balance: Decimal = Field(
+        default=Decimal("0.00"), max_digits=14, decimal_places=2
+    )
     is_default: bool = False
 
     @field_validator("name", "icon")
@@ -25,6 +29,9 @@ class AccountUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     type: AccountType | None = None
     icon: str | None = Field(default=None, min_length=1, max_length=16)
+    initial_balance: Decimal | None = Field(
+        default=None, max_digits=14, decimal_places=2
+    )
     is_default: bool | None = None
 
     @field_validator("name", "icon")
@@ -45,5 +52,7 @@ class AccountResponse(BaseModel):
     name: str
     type: AccountType
     icon: str
+    initial_balance: Decimal
+    current_balance: Decimal = Decimal("0.00")
     is_default: bool
     created_at: datetime

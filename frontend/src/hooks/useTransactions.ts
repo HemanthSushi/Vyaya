@@ -230,6 +230,7 @@ export function useCreateTransaction() {
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: TRANSACTIONS_KEY_PREFIX });
       void qc.invalidateQueries({ queryKey: ["analytics"] });
+      void qc.invalidateQueries({ queryKey: ["accounts"] });
     },
   });
 }
@@ -340,6 +341,7 @@ export function useUpdateTransaction() {
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: TRANSACTIONS_KEY_PREFIX });
       void qc.invalidateQueries({ queryKey: ["analytics"] });
+      void qc.invalidateQueries({ queryKey: ["accounts"] });
     },
   });
 }
@@ -400,6 +402,7 @@ export function useDeleteTransaction() {
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: TRANSACTIONS_KEY_PREFIX });
       void qc.invalidateQueries({ queryKey: ["analytics"] });
+      void qc.invalidateQueries({ queryKey: ["accounts"] });
     },
   });
 }

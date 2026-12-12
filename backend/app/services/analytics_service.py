@@ -27,65 +27,143 @@ _WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 _MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 
+def _shift_month(year: int, month: int, delta: int) -> tuple[int, int]:
+    total = year * 12 + (month - 1) + delta
+    shifted_year, shifted_month_zero = divmod(total, 12)
+    return shifted_year, shifted_month_zero + 1
+
+
 def _period_windows(
     period: Literal["week", "month", "year"],
     zone: ZoneInfo,
-) -> tuple[datetime, datetime, datetime, datetime, int, OrderedDict[str, str]]:
-    """Return (curr_start, curr_end, prev_start, prev_compare_end, elapsed_buckets, bucket_labels)."""
+    offset: int = 0,
+) -> tuple[
+    datetime,
+    datetime,
+    datetime,
+    datetime,
+    int,
+    OrderedDict[str, str],
+    str,
+    int,
+    int,
+]:
+    """Return period bounds, comparison bounds, buckets, label, and active (year, month)."""
     now_local = datetime.now(zone)
     today_local = now_local.date()
 
     if period == "week":
-        monday = today_local - timedelta(days=today_local.weekday())
+        base_monday = today_local - timedelta(days=today_local.weekday())
+        monday = base_monday + timedelta(weeks=offset)
+        sunday = monday + timedelta(days=6)
         curr_start = datetime.combine(monday, time.min, tzinfo=zone)
         curr_end = curr_start + timedelta(days=7)
-        elapsed = now_local - curr_start
         prev_start = curr_start - timedelta(days=7)
-        prev_compare_end = min(curr_start, prev_start + elapsed)
-        elapsed_buckets = today_local.weekday() + 1
+
+        if offset == 0:
+            elapsed = now_local - curr_start
+            prev_compare_end = min(curr_start, prev_start + elapsed)
+            elapsed_buckets = today_local.weekday() + 1
+            label = "This week"
+            active_year, active_month = today_local.year, today_local.month
+        else:
+            prev_compare_end = curr_start
+            elapsed_buckets = 7
+            label = f"{monday.strftime('%b')} {monday.day} – {sunday.strftime('%b')} {sunday.day}"
+            active_year, active_month = monday.year, monday.month
 
         buckets = OrderedDict()
-        for offset in range(7):
-            day = monday + timedelta(days=offset)
-            buckets[day.isoformat()] = _WEEKDAY_LABELS[offset]
-        return curr_start, curr_end, prev_start, prev_compare_end, elapsed_buckets, buckets
+        for day_offset in range(7):
+            day = monday + timedelta(days=day_offset)
+            buckets[day.isoformat()] = _WEEKDAY_LABELS[day_offset]
+        return (
+            curr_start,
+            curr_end,
+            prev_start,
+            prev_compare_end,
+            elapsed_buckets,
+            buckets,
+            label,
+            active_year,
+            active_month,
+        )
 
     if period == "month":
-        first_of_month = today_local.replace(day=1)
-        days_in_month = calendar.monthrange(today_local.year, today_local.month)[1]
+        target_year, target_month = _shift_month(
+            today_local.year, today_local.month, offset
+        )
+        first_of_month = date(target_year, target_month, 1)
+        days_in_month = calendar.monthrange(target_year, target_month)[1]
         curr_start = datetime.combine(first_of_month, time.min, tzinfo=zone)
         curr_end = curr_start + timedelta(days=days_in_month)
-        elapsed = now_local - curr_start
 
-        prev_month_last = first_of_month - timedelta(days=1)
-        prev_first = prev_month_last.replace(day=1)
+        prev_year, prev_month = _shift_month(target_year, target_month, -1)
+        prev_first = date(prev_year, prev_month, 1)
         prev_start = datetime.combine(prev_first, time.min, tzinfo=zone)
-        prev_compare_end = min(curr_start, prev_start + elapsed)
-        elapsed_buckets = today_local.day
+
+        if offset == 0:
+            elapsed = now_local - curr_start
+            prev_compare_end = min(curr_start, prev_start + elapsed)
+            elapsed_buckets = today_local.day
+            label = "This month"
+        else:
+            prev_compare_end = curr_start
+            elapsed_buckets = days_in_month
+            label = first_of_month.strftime("%B %Y")
 
         buckets = OrderedDict()
         for day_num in range(1, days_in_month + 1):
             day = first_of_month.replace(day=day_num)
             buckets[day.isoformat()] = str(day_num)
-        return curr_start, curr_end, prev_start, prev_compare_end, elapsed_buckets, buckets
+        return (
+            curr_start,
+            curr_end,
+            prev_start,
+            prev_compare_end,
+            elapsed_buckets,
+            buckets,
+            label,
+            target_year,
+            target_month,
+        )
 
     # period == "year"
-    curr_year_start = date(today_local.year, 1, 1)
-    next_year_start = date(today_local.year + 1, 1, 1)
-    prev_year_start = date(today_local.year - 1, 1, 1)
+    target_year = today_local.year + offset
+    curr_year_start = date(target_year, 1, 1)
+    next_year_start = date(target_year + 1, 1, 1)
+    prev_year_start = date(target_year - 1, 1, 1)
 
     curr_start = datetime.combine(curr_year_start, time.min, tzinfo=zone)
     curr_end = datetime.combine(next_year_start, time.min, tzinfo=zone)
-    elapsed = now_local - curr_start
     prev_start = datetime.combine(prev_year_start, time.min, tzinfo=zone)
-    prev_compare_end = min(curr_start, prev_start + elapsed)
-    elapsed_buckets = today_local.month
+
+    if offset == 0:
+        elapsed = now_local - curr_start
+        prev_compare_end = min(curr_start, prev_start + elapsed)
+        elapsed_buckets = today_local.month
+        label = "This year"
+        active_month = today_local.month
+    else:
+        prev_compare_end = curr_start
+        elapsed_buckets = 12
+        label = str(target_year)
+        active_month = 12
 
     buckets = OrderedDict()
     for month_num in range(1, 13):
-        key = f"{today_local.year}-{month_num:02d}"
+        key = f"{target_year}-{month_num:02d}"
         buckets[key] = _MONTH_LABELS[month_num - 1]
-    return curr_start, curr_end, prev_start, prev_compare_end, elapsed_buckets, buckets
+    return (
+        curr_start,
+        curr_end,
+        prev_start,
+        prev_compare_end,
+        elapsed_buckets,
+        buckets,
+        label,
+        target_year,
+        active_month,
+    )
 
 
 def _bucket_key_for_dt(
@@ -106,12 +184,21 @@ async def get_analytics_summary(
     period: Literal["week", "month", "year"],
     tx_type: TransactionType,
     tz: str,
+    offset: int = 0,
 ) -> AnalyticsResponse:
     """Compute bar chart buckets, trend percentage, average line, and category breakdown."""
     zone = resolve_timezone(tz)
-    curr_start, curr_end, prev_start, prev_compare_end, elapsed_buckets, bucket_labels = (
-        _period_windows(period, zone)
-    )
+    (
+        curr_start,
+        curr_end,
+        prev_start,
+        prev_compare_end,
+        elapsed_buckets,
+        bucket_labels,
+        period_label,
+        active_year,
+        active_month,
+    ) = _period_windows(period, zone, offset=offset)
 
     curr_stmt = (
         select(Transaction)
@@ -225,6 +312,11 @@ async def get_analytics_summary(
 
     return AnalyticsResponse(
         period=period,
+        offset=offset,
+        period_label=period_label,
+        can_go_next=offset < 0,
+        active_year=active_year,
+        active_month=active_month,
         type=tx_type,
         primary_currency=user.primary_currency,
         secondary_currency=user.secondary_currency,

@@ -1,5 +1,6 @@
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import jwt
 import redis.asyncio as aioredis
@@ -153,6 +154,7 @@ async def verify_signup_otp(
     await verify_user_otp(redis=redis, user_id=user.id, otp=otp)
 
     user.is_verified = True
+    user.last_login_at = datetime.now(UTC)
     _seed_standard_categories(db, user.id)
     await db.commit()
     await db.refresh(user)
@@ -242,6 +244,9 @@ async def authenticate_user(
             },
         )
 
+    user.last_login_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(user)
     tokens = await _issue_token_pair(redis, user.id)
     return user, tokens
 
@@ -277,6 +282,9 @@ async def rotate_refresh_session(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User session invalid.")
 
     await redis.delete(_refresh_key(jti))
+    user.last_login_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(user)
     tokens = await _issue_token_pair(redis, user.id)
     return user, tokens
 
@@ -290,3 +298,51 @@ async def revoke_refresh_session(redis: aioredis.Redis, refresh_token: str | Non
         await redis.delete(_refresh_key(str(payload["jti"])))
     except jwt.PyJWTError:
         return
+
+
+async def request_password_reset(
+    db: AsyncSession,
+    redis: aioredis.Redis,
+    email: str,
+) -> None:
+    """Send a password-reset OTP via Brevo for verified accounts without leaking existence."""
+    normalized_email = email.strip().lower()
+    user = await db.scalar(select(User).where(User.email == normalized_email))
+    if user is None or not user.is_verified:
+        return
+
+    await issue_and_send_otp(
+        redis=redis,
+        user_id=user.id,
+        email=user.email,
+        fullname=user.fullname,
+        enforce_cooldown=True,
+        purpose="reset",
+    )
+
+
+async def reset_password_with_otp(
+    db: AsyncSession,
+    redis: aioredis.Redis,
+    email: str,
+    otp: str,
+    new_password: str,
+) -> tuple[User, TokenPair]:
+    """Verify reset OTP, update Argon2id password hash, and issue fresh session tokens."""
+    normalized_email = email.strip().lower()
+    user = await db.scalar(select(User).where(User.email == normalized_email))
+    if user is None or not user.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid reset request.",
+        )
+
+    await verify_user_otp(redis=redis, user_id=user.id, otp=otp, purpose="reset")
+
+    user.password_hash = hash_password(new_password)
+    user.last_login_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(user)
+
+    tokens = await _issue_token_pair(redis, user.id)
+    return user, tokens

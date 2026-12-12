@@ -27,6 +27,7 @@ export function useCreateAccount() {
       name: string;
       type: AccountType;
       icon: string;
+      initial_balance?: string;
       is_default?: boolean;
     }) =>
       apiRequest<Account>("/accounts", {

@@ -10,11 +10,22 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Vyaya" />
+    <meta name="author" content="Studio HS" />
+    <meta name="description" content="Vyaya by Studio HS — The rhythm of your money." />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <title>Vyaya</title>
+    <title>Vyaya — Studio HS</title>
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem("vyaya_theme") === "dark") {
+            document.documentElement.classList.add("dark");
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-white text-neutral-950 antialiased selection:bg-neutral-900 selection:text-white">
+  <body class="bg-white text-neutral-950 antialiased selection:bg-neutral-900 selection:text-white dark:bg-[#09090B] dark:text-zinc-50 dark:selection:bg-zinc-100 dark:selection:text-zinc-950">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

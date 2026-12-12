@@ -49,7 +49,7 @@ export function NumericKeypad({ onKeyPress }: NumericKeypadProps) {
     <div
       role="group"
       aria-label="Amount keypad"
-      className="grid grid-cols-3 bg-[#FAFAFB] px-3 pt-2 pb-safe select-none"
+      className="grid grid-cols-3 bg-[#FAFAFB] px-3 pt-2 pb-safe select-none dark:bg-zinc-900"
     >
       {KEYPAD_KEYS.map((key) => {
         const isBackspace = key === "backspace";
@@ -61,10 +61,13 @@ export function NumericKeypad({ onKeyPress }: NumericKeypadProps) {
             aria-label={
               isBackspace ? "Backspace" : key === "." ? "Decimal point" : key
             }
-            className="flex h-14 touch-manipulation items-center justify-center rounded-2xl text-[24px] font-normal text-neutral-600 transition active:scale-95 active:bg-neutral-200/60"
+            className="flex h-14 touch-manipulation items-center justify-center rounded-2xl text-[24px] font-normal text-neutral-600 transition active:scale-95 active:bg-neutral-200/60 dark:text-zinc-200 dark:active:bg-zinc-800"
           >
             {isBackspace ? (
-              <Delete className="h-5 w-5 text-neutral-500" strokeWidth={1.6} />
+              <Delete
+                className="h-5 w-5 text-neutral-500 dark:text-zinc-400"
+                strokeWidth={1.6}
+              />
             ) : (
               key
             )}

@@ -4,29 +4,44 @@ import {
   ChevronRight,
   Coins,
   CreditCard,
-  Loader2,
   LogOut,
-  Pencil,
   Tag,
+  User as UserIcon,
 } from "lucide-react";
+import { AnimatedThemeToggler } from "@/registry/magicui/animated-theme-toggler";
 import { AccountsSheet } from "@/components/settings/AccountsSheet";
 import { CategoriesSheet } from "@/components/settings/CategoriesSheet";
 import { CurrencySheet } from "@/components/settings/CurrencySheet";
+import { ProfileDetailsSheet } from "@/components/settings/ProfileDetailsSheet";
 import { useAuth } from "@/hooks/useAuth";
 import { useAccounts, useCategories } from "@/hooks/useMetaQueries";
-import { useUpdateProfile } from "@/hooks/useSettingsMutations";
+import { formatMoney } from "@/lib/currency";
+
+function formatLastLogin(raw?: string | null): string {
+  if (!raw) return "Today";
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return "Today";
+  return date.toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  });
+}
 
 export function SettingsPage() {
   const { user, logout } = useAuth();
   const { data: accounts = [] } = useAccounts();
   const { data: categories = [] } = useCategories();
-  const updateProfile = useUpdateProfile();
 
-  const [editingName, setEditingName] = useState(false);
-  const [fullname, setFullname] = useState(user?.fullname ?? "");
+  const [profileOpen, setProfileOpen] = useState(false);
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
+
+  const totalAccountBalance = accounts.reduce(
+    (sum, acc) => sum + (Number(acc.current_balance) || 0),
+    0
+  );
 
   const initials = (user?.fullname ?? "V")
     .split(" ")
@@ -35,140 +50,136 @@ export function SettingsPage() {
     .map((p) => p[0]?.toUpperCase())
     .join("");
 
-  const handleSaveName = async () => {
-    const trimmed = fullname.trim();
-    if (trimmed.length < 2) return;
-    await updateProfile.mutateAsync({ fullname: trimmed });
-    setEditingName(false);
-  };
-
   return (
     <section className="px-5 pt-7 pb-28">
-      <h1 className="text-2xl font-bold tracking-tight text-neutral-950">
-        Settings
-      </h1>
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold tracking-tight text-neutral-950 dark:text-zinc-50">
+          Settings
+        </h1>
+        <AnimatedThemeToggler variant="square" />
+      </div>
 
-      {/* Profile Card */}
-      <div className="mt-6 rounded-3xl bg-[#F5F5F7] p-5">
+      {/* Sleek Black Profile Banner Card */}
+      <div className="mt-6 rounded-3xl bg-gradient-to-br from-[#18181B] to-[#09090B] px-6 py-6 text-white shadow-sm dark:border dark:border-zinc-800 dark:from-zinc-900 dark:to-zinc-950">
         <div className="flex items-center gap-4">
-          <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-[#0A0A0A] text-base font-bold text-white">
-            {initials || "V"}
-          </div>
-          <div className="min-w-0 flex-1">
-            {editingName ? (
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={fullname}
-                  onChange={(e) => setFullname(e.target.value)}
-                  className="h-9 w-full rounded-xl bg-white px-3 text-sm font-semibold text-neutral-950 focus:outline-none focus:ring-2 focus:ring-neutral-950"
-                />
-                <button
-                  type="button"
-                  disabled={updateProfile.isPending}
-                  onClick={() => void handleSaveName()}
-                  aria-label="Save name"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0A0A0A] text-white"
-                >
-                  {updateProfile.isPending ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Check className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <p className="truncate text-base font-bold text-neutral-950">
-                  {user?.fullname}
-                </p>
-                <button
-                  type="button"
-                  aria-label="Edit full name"
-                  onClick={() => {
-                    setFullname(user?.fullname ?? "");
-                    setEditingName(true);
-                  }}
-                  className="rounded-lg p-1 text-neutral-400 hover:text-neutral-900"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-              </div>
+          <div className="relative shrink-0">
+            <div className="flex h-16 w-16 items-center justify-center rounded-full border border-white/20 bg-white/10 text-lg font-bold tracking-wide text-white backdrop-blur-xs">
+              {initials || "V"}
+            </div>
+            {user?.is_verified && (
+              <span
+                aria-label="Verified account"
+                className="absolute -right-0.5 -bottom-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-[#111113] bg-[#38BDF8] text-white"
+              >
+                <Check className="h-3 w-3" strokeWidth={3} />
+              </span>
             )}
-            <p className="truncate text-xs text-neutral-500">
-              @{user?.username} · {user?.email}
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xl font-bold tracking-tight text-white">
+              {user?.fullname}
             </p>
-            <p className="mt-0.5 text-[11px] text-neutral-400">
-              {user?.mobile_number}
+            <p className="mt-1 text-xs text-zinc-400">
+              Last Login:{" "}
+              <span className="font-semibold text-white">
+                {formatLastLogin(user?.last_login_at)}
+              </span>
             </p>
           </div>
         </div>
       </div>
 
       {/* Preferences & Ledgers */}
-      <div className="mt-6 space-y-2.5">
+      <div className="mt-6">
+        <button
+          type="button"
+          onClick={() => setProfileOpen(true)}
+          className="flex w-full items-center gap-3.5 text-left transition active:opacity-70"
+        >
+          <span className="flex w-7 shrink-0 items-center justify-center text-neutral-900 dark:text-zinc-100">
+            <UserIcon className="h-5 w-5" strokeWidth={1.8} />
+          </span>
+          <div className="flex min-w-0 flex-1 items-center justify-between border-b border-neutral-100 py-3.5 dark:border-zinc-800/80">
+            <div>
+              <p className="text-[15px] font-medium text-neutral-950 dark:text-zinc-50">
+                Profile details
+              </p>
+              <p className="mt-0.5 text-xs text-neutral-400 dark:text-zinc-500">
+                Edit name &amp; password
+              </p>
+            </div>
+            <ChevronRight className="h-4 w-4 text-neutral-300 dark:text-zinc-600" />
+          </div>
+        </button>
+
         <button
           type="button"
           onClick={() => setCurrencyOpen(true)}
-          className="flex w-full items-center justify-between rounded-2xl bg-[#F5F5F7] px-4 py-3.5 text-left transition active:scale-[0.99]"
+          className="flex w-full items-center gap-3.5 text-left transition active:opacity-70"
         >
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-neutral-950">
-              <Coins className="h-4 w-4" />
-            </div>
+          <span className="flex w-7 shrink-0 items-center justify-center text-neutral-900 dark:text-zinc-100">
+            <Coins className="h-5 w-5" strokeWidth={1.8} />
+          </span>
+          <div className="flex min-w-0 flex-1 items-center justify-between border-b border-neutral-100 py-3.5 dark:border-zinc-800/80">
             <div>
-              <p className="text-sm font-semibold text-neutral-950">
+              <p className="text-[15px] font-medium text-neutral-950 dark:text-zinc-50">
                 Currencies
               </p>
-              <p className="text-xs text-neutral-500">
+              <p className="mt-0.5 text-xs text-neutral-400 dark:text-zinc-500">
                 {user?.primary_currency} → {user?.secondary_currency}
               </p>
             </div>
+            <ChevronRight className="h-4 w-4 text-neutral-300 dark:text-zinc-600" />
           </div>
-          <ChevronRight className="h-4 w-4 text-neutral-400" />
         </button>
 
         <button
           type="button"
           onClick={() => setAccountsOpen(true)}
-          className="flex w-full items-center justify-between rounded-2xl bg-[#F5F5F7] px-4 py-3.5 text-left transition active:scale-[0.99]"
+          className="flex w-full items-center gap-3.5 text-left transition active:opacity-70"
         >
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-neutral-950">
-              <CreditCard className="h-4 w-4" />
-            </div>
+          <span className="flex w-7 shrink-0 items-center justify-center text-neutral-900 dark:text-zinc-100">
+            <CreditCard className="h-5 w-5" strokeWidth={1.8} />
+          </span>
+          <div className="flex min-w-0 flex-1 items-center justify-between border-b border-neutral-100 py-3.5 dark:border-zinc-800/80">
             <div>
-              <p className="text-sm font-semibold text-neutral-950">
+              <p className="text-[15px] font-medium text-neutral-950 dark:text-zinc-50">
                 Accounts
               </p>
-              <p className="text-xs text-neutral-500">
+              <p className="mt-0.5 text-xs text-neutral-400 dark:text-zinc-500">
                 {accounts.length}{" "}
                 {accounts.length === 1 ? "account" : "accounts"}
+                {accounts.length > 0 &&
+                  ` · ${formatMoney(
+                    totalAccountBalance,
+                    user?.primary_currency ?? "INR"
+                  )}`}
               </p>
             </div>
+            <ChevronRight className="h-4 w-4 text-neutral-300 dark:text-zinc-600" />
           </div>
-          <ChevronRight className="h-4 w-4 text-neutral-400" />
         </button>
 
         <button
           type="button"
           onClick={() => setCategoriesOpen(true)}
-          className="flex w-full items-center justify-between rounded-2xl bg-[#F5F5F7] px-4 py-3.5 text-left transition active:scale-[0.99]"
+          className="flex w-full items-center gap-3.5 text-left transition active:opacity-70"
         >
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-neutral-950">
-              <Tag className="h-4 w-4" />
-            </div>
+          <span className="flex w-7 shrink-0 items-center justify-center text-neutral-900 dark:text-zinc-100">
+            <Tag className="h-5 w-5" strokeWidth={1.8} />
+          </span>
+          <div className="flex min-w-0 flex-1 items-center justify-between py-3.5">
             <div>
-              <p className="text-sm font-semibold text-neutral-950">
+              <p className="text-[15px] font-medium text-neutral-950 dark:text-zinc-50">
                 Categories
               </p>
-              <p className="text-xs text-neutral-500">
+              <p className="mt-0.5 text-xs text-neutral-400 dark:text-zinc-500">
                 {categories.length} active categories
               </p>
             </div>
+            <ChevronRight className="h-4 w-4 text-neutral-300 dark:text-zinc-600" />
           </div>
-          <ChevronRight className="h-4 w-4 text-neutral-400" />
         </button>
       </div>
 
@@ -176,12 +187,19 @@ export function SettingsPage() {
       <button
         type="button"
         onClick={() => void logout()}
-        className="mt-8 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#F5F5F7] text-sm font-semibold text-red-600 transition active:scale-[0.99]"
+        className="mt-6 flex h-11 w-full items-center justify-center gap-2 bg-transparent text-sm font-semibold text-red-600 transition active:opacity-70 dark:text-red-400"
       >
         <LogOut className="h-4 w-4" />
         Sign Out
       </button>
 
+      <footer className="mt-8 text-center">
+        <p className="text-xs font-medium text-neutral-400 dark:text-zinc-500">
+          Vyaya v{__APP_VERSION__}
+        </p>
+      </footer>
+
+      <ProfileDetailsSheet open={profileOpen} onOpenChange={setProfileOpen} />
       <CurrencySheet open={currencyOpen} onOpenChange={setCurrencyOpen} />
       <AccountsSheet open={accountsOpen} onOpenChange={setAccountsOpen} />
       <CategoriesSheet

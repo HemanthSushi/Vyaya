@@ -11,6 +11,7 @@ export interface User {
   is_verified: boolean;
   primary_currency: string;
   secondary_currency: string;
+  last_login_at?: string | null;
   created_at: string;
 }
 
@@ -31,6 +32,8 @@ export interface Account {
   name: string;
   type: AccountType;
   icon: string;
+  initial_balance: string;
+  current_balance: string;
   is_default: boolean;
   created_at: string;
 }
@@ -117,6 +120,11 @@ export interface CategoryBreakdownItem {
 
 export interface AnalyticsResponse {
   period: AnalyticsPeriod;
+  offset: number;
+  period_label: string;
+  can_go_next: boolean;
+  active_year: number;
+  active_month: number;
   type: TransactionType;
   primary_currency: string;
   secondary_currency: string;

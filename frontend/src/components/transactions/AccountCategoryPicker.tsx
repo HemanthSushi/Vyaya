@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { ArrowLeft, Check, Loader2, Plus } from "lucide-react";
+import { useAuth } from "@/hooks/useAuth";
 import { useCreateAccount } from "@/hooks/useMetaQueries";
+import { formatMoney } from "@/lib/currency";
 import type { Account, AccountType, Category } from "@/types/api";
 
 interface AccountCategoryPickerProps {
@@ -29,30 +31,48 @@ export function AccountCategoryPicker({
   onSelectCategory,
   onClose,
 }: AccountCategoryPickerProps) {
+  const { user } = useAuth();
+  const primaryCurrency = user?.primary_currency ?? "INR";
+
   const [showAddAccount, setShowAddAccount] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [newType, setNewType] = useState<AccountType>("card");
   const [newIcon, setNewIcon] = useState("💳");
+  const [newName, setNewName] = useState("");
+  const [newBalance, setNewBalance] = useState("");
+  const [newType, setNewType] = useState<AccountType>("card");
   const [accountError, setAccountError] = useState<string | null>(null);
 
   const createAccount = useCreateAccount();
 
   const handleCreateAccount = async () => {
-    const trimmed = newName.trim();
-    if (!trimmed) {
-      setAccountError("Enter an account name");
+    const cleanIcon = newIcon.trim();
+    const cleanName = newName.trim();
+    const cleanBal = newBalance.trim();
+
+    if (!cleanIcon || !cleanName || cleanBal === "") {
+      setAccountError(
+        "Emoji, name, and starting balance (enter 0 if none) are required."
+      );
       return;
     }
+
+    const parsedBal = Number(cleanBal);
+    if (!Number.isFinite(parsedBal)) {
+      setAccountError("Enter a valid starting balance.");
+      return;
+    }
+
     setAccountError(null);
     try {
       const created = await createAccount.mutateAsync({
-        name: trimmed,
+        name: cleanName,
         type: newType,
-        icon: newIcon,
+        icon: cleanIcon,
+        initial_balance: parsedBal.toFixed(2),
         is_default: accounts.length === 0,
       });
       onSelectAccount(created.id);
       setNewName("");
+      setNewBalance("");
       setShowAddAccount(false);
     } catch (err) {
       setAccountError(
@@ -62,17 +82,17 @@ export function AccountCategoryPicker({
   };
 
   return (
-    <div className="flex max-h-[72dvh] flex-col">
+    <div className="flex max-h-[76dvh] flex-col">
       <div className="mb-4 flex items-center justify-between">
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 hover:text-neutral-950"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-neutral-600 hover:text-neutral-950 dark:text-zinc-400 dark:hover:text-zinc-100"
         >
           <ArrowLeft className="h-4 w-4" />
           Done
         </button>
-        <span className="text-sm font-semibold text-neutral-950">
+        <span className="text-sm font-semibold text-neutral-950 dark:text-zinc-50">
           Account &amp; Category
         </span>
         <span className="w-12" />
@@ -82,13 +102,13 @@ export function AccountCategoryPicker({
         {/* Accounts section */}
         <div>
           <div className="mb-2 flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+            <p className="text-xs font-semibold uppercase tracking-wider text-neutral-400 dark:text-zinc-500">
               Account
             </p>
             <button
               type="button"
               onClick={() => setShowAddAccount((prev) => !prev)}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-neutral-950"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-neutral-950 dark:text-zinc-100"
             >
               <Plus className="h-3.5 w-3.5" />
               Add Account
@@ -96,8 +116,8 @@ export function AccountCategoryPicker({
           </div>
 
           {showAddAccount && (
-            <div className="mb-3 space-y-2.5 rounded-2xl bg-[#F5F5F7] p-3">
-              <div className="flex gap-1.5">
+            <div className="mb-3 space-y-2.5 rounded-2xl bg-[#F5F5F7] p-3 dark:bg-zinc-900">
+              <div className="grid grid-cols-4 gap-1.5">
                 {ACCOUNT_TYPES.map((opt) => (
                   <button
                     key={opt.value}
@@ -106,10 +126,10 @@ export function AccountCategoryPicker({
                       setNewType(opt.value);
                       setNewIcon(opt.icon);
                     }}
-                    className={`flex-1 rounded-xl py-1.5 text-xs font-medium transition ${
+                    className={`rounded-xl py-1.5 text-xs font-medium transition ${
                       newType === opt.value
-                        ? "bg-white text-neutral-950 shadow-xs"
-                        : "text-neutral-500"
+                        ? "bg-white text-neutral-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50"
+                        : "text-neutral-500 dark:text-zinc-400"
                     }`}
                   >
                     {opt.icon} {opt.label}
@@ -119,16 +139,36 @@ export function AccountCategoryPicker({
               <div className="flex gap-2">
                 <input
                   type="text"
+                  value={newIcon}
+                  onChange={(e) => setNewIcon(e.target.value)}
+                  maxLength={8}
+                  placeholder="💳"
+                  aria-label="Account emoji"
+                  className="h-10 w-13 shrink-0 rounded-xl bg-white text-center text-base placeholder:opacity-45 focus:outline-none focus:ring-2 focus:ring-neutral-950 dark:bg-zinc-800 dark:text-zinc-50 dark:focus:ring-zinc-100"
+                />
+                <input
+                  type="text"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  placeholder="e.g. HDFC Credit, Cash, UPI"
-                  className="h-10 flex-1 rounded-xl bg-white px-3 text-sm text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-neutral-950"
+                  placeholder="Name (e.g. SBI, Cash)"
+                  className="h-10 min-w-0 flex-1 rounded-xl bg-white px-3 text-sm text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-neutral-950 dark:bg-zinc-800 dark:text-zinc-50 dark:placeholder:text-zinc-500 dark:focus:ring-zinc-100"
+                />
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={newBalance}
+                  onChange={(e) => setNewBalance(e.target.value)}
+                  placeholder={`Starting balance (${primaryCurrency})`}
+                  className="h-10 min-w-0 flex-1 rounded-xl bg-white px-3 text-sm text-neutral-950 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-neutral-950 dark:bg-zinc-800 dark:text-zinc-50 dark:placeholder:text-zinc-500 dark:focus:ring-zinc-100"
                 />
                 <button
                   type="button"
                   disabled={createAccount.isPending}
                   onClick={() => void handleCreateAccount()}
-                  className="flex h-10 items-center justify-center rounded-xl bg-[#0A0A0A] px-3.5 text-xs font-semibold text-white disabled:opacity-50"
+                  className="flex h-10 shrink-0 items-center justify-center rounded-xl bg-[#0A0A0A] px-4 text-xs font-semibold text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-950"
                 >
                   {createAccount.isPending ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -138,7 +178,9 @@ export function AccountCategoryPicker({
                 </button>
               </div>
               {accountError && (
-                <p className="text-xs text-red-600">{accountError}</p>
+                <p className="text-xs text-red-600 dark:text-red-400">
+                  {accountError}
+                </p>
               )}
             </div>
           )}
@@ -149,8 +191,8 @@ export function AccountCategoryPicker({
               onClick={() => onSelectAccount(null)}
               className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition ${
                 selectedAccountId === null
-                  ? "bg-[#0A0A0A] text-white"
-                  : "bg-[#F5F5F7] text-neutral-700"
+                  ? "bg-[#0A0A0A] text-white dark:bg-zinc-100 dark:text-zinc-950"
+                  : "bg-[#F5F5F7] text-neutral-700 dark:bg-zinc-900 dark:text-zinc-300"
               }`}
             >
               No Account
@@ -166,12 +208,21 @@ export function AccountCategoryPicker({
                   onClick={() => onSelectAccount(acc.id)}
                   className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition ${
                     selected
-                      ? "bg-[#0A0A0A] text-white"
-                      : "bg-[#F5F5F7] text-neutral-700"
+                      ? "bg-[#0A0A0A] text-white dark:bg-zinc-100 dark:text-zinc-950"
+                      : "bg-[#F5F5F7] text-neutral-700 dark:bg-zinc-900 dark:text-zinc-300"
                   }`}
                 >
                   <span>{acc.icon}</span>
                   <span>{acc.name}</span>
+                  <span
+                    className={`tabular-nums ${
+                      selected
+                        ? "text-neutral-300 dark:text-zinc-600"
+                        : "text-neutral-400 dark:text-zinc-500"
+                    }`}
+                  >
+                    {formatMoney(acc.current_balance, primaryCurrency)}
+                  </span>
                   {selected && <Check className="h-3.5 w-3.5" />}
                 </button>
               );
@@ -181,7 +232,7 @@ export function AccountCategoryPicker({
 
         {/* Categories grid */}
         <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-neutral-400">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-neutral-400 dark:text-zinc-500">
             Category
           </p>
           <div className="grid grid-cols-3 gap-2">
@@ -197,8 +248,8 @@ export function AccountCategoryPicker({
                   }}
                   className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-2 py-3 text-center transition active:scale-95 ${
                     selected
-                      ? "bg-[#0A0A0A] text-white"
-                      : "bg-[#F5F5F7] text-neutral-900"
+                      ? "bg-[#0A0A0A] text-white dark:bg-zinc-100 dark:text-zinc-950"
+                      : "bg-[#F5F5F7] text-neutral-900 dark:bg-zinc-900 dark:text-zinc-100"
                   }`}
                 >
                   <span className="text-xl leading-none">{cat.emoji}</span>

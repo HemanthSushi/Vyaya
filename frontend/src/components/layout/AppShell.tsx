@@ -28,7 +28,7 @@ export function AppShell() {
   };
 
   return (
-    <div className="mx-auto min-h-dvh w-full max-w-md bg-white">
+    <div className="mx-auto min-h-dvh w-full max-w-md bg-transparent">
       <AnimatePresence mode="wait">
         <motion.div
           key={activeTab}

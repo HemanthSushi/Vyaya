@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { Eye, EyeOff, Loader2, Lock, User as UserIcon } from "lucide-react";
 import { z } from "zod";
 import { ApiClientError, apiRequest } from "@/lib/api";
+import { ShimmerButton } from "@/registry/magicui/shimmer-button";
 import type { AuthResponse, User } from "@/types/api";
 
 const signInSchema = z.object({
@@ -19,12 +20,14 @@ type SignInValues = z.infer<typeof signInSchema>;
 interface SignInFormProps {
   onSuccess: (user: User) => void;
   onNeedsVerification: (email: string) => void;
+  onForgotPassword: () => void;
   onSwitchToSignUp: () => void;
 }
 
 export function SignInForm({
   onSuccess,
   onNeedsVerification,
+  onForgotPassword,
   onSwitchToSignUp,
 }: SignInFormProps) {
   const [showPassword, setShowPassword] = useState(false);
@@ -62,72 +65,94 @@ export function SignInForm({
     }
   };
 
+  const inputCls =
+    "h-12 w-full rounded-2xl border border-neutral-200/80 bg-neutral-50/75 pl-10 pr-4 text-[15px] text-neutral-950 placeholder:text-neutral-400 transition-all focus:border-neutral-950 focus:bg-white focus:outline-none focus:ring-4 focus:ring-neutral-950/[0.06] dark:border-zinc-800/90 dark:bg-zinc-900/75 dark:text-zinc-50 dark:placeholder:text-zinc-500 dark:focus:border-zinc-200 dark:focus:bg-zinc-900 dark:focus:ring-zinc-100/[0.08]";
+
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
       <div>
-        <label className="mb-1.5 block text-xs font-medium text-neutral-500">
+        <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-400 dark:text-zinc-500">
           Username, email, or mobile
         </label>
-        <input
-          type="text"
-          autoComplete="username"
-          placeholder="you@example.com or +919876543210"
-          {...register("identifier")}
-          className="h-12 w-full rounded-2xl bg-[#F5F5F7] px-4 text-[15px] text-neutral-950 placeholder:text-neutral-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-neutral-950"
-        />
+        <div className="group relative">
+          <UserIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400 transition-colors group-focus-within:text-neutral-900 dark:text-zinc-500 dark:group-focus-within:text-zinc-100" />
+          <input
+            type="text"
+            autoComplete="username"
+            placeholder="you@example.com or +919876543210"
+            {...register("identifier")}
+            className={inputCls}
+          />
+        </div>
         {errors.identifier && (
-          <p className="mt-1.5 text-xs text-red-600">
+          <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">
             {errors.identifier.message}
           </p>
         )}
       </div>
 
       <div>
-        <label className="mb-1.5 block text-xs font-medium text-neutral-500">
-          Password
-        </label>
-        <div className="relative">
+        <div className="mb-1.5 flex items-center justify-between">
+          <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-400 dark:text-zinc-500">
+            Password
+          </label>
+          <button
+            type="button"
+            onClick={onForgotPassword}
+            className="text-xs font-medium text-neutral-500 transition hover:text-neutral-950 dark:text-zinc-400 dark:hover:text-zinc-100"
+          >
+            Forgot password?
+          </button>
+        </div>
+        <div className="group relative">
+          <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400 transition-colors group-focus-within:text-neutral-900 dark:text-zinc-500 dark:group-focus-within:text-zinc-100" />
           <input
             type={showPassword ? "text" : "password"}
             autoComplete="current-password"
             placeholder="••••••••"
             {...register("password")}
-            className="h-12 w-full rounded-2xl bg-[#F5F5F7] pl-4 pr-12 text-[15px] text-neutral-950 placeholder:text-neutral-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-neutral-950"
+            className={`${inputCls} pr-11`}
           />
           <button
             type="button"
             onClick={() => setShowPassword((prev) => !prev)}
             aria-label={showPassword ? "Hide password" : "Show password"}
-            className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-neutral-400 hover:text-neutral-700"
+            className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-neutral-400 transition hover:text-neutral-700 dark:text-zinc-500 dark:hover:text-zinc-200"
           >
             {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
           </button>
         </div>
         {errors.password && (
-          <p className="mt-1.5 text-xs text-red-600">{errors.password.message}</p>
+          <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">
+            {errors.password.message}
+          </p>
         )}
       </div>
 
       {serverError && (
-        <div className="rounded-2xl bg-red-50 px-4 py-3 text-xs font-medium text-red-600">
+        <div className="rounded-2xl border border-red-200/70 bg-red-50/90 px-4 py-3 text-xs font-medium text-red-600 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-400">
           {serverError}
         </div>
       )}
 
-      <button
+      <ShimmerButton
         type="submit"
         disabled={isSubmitting}
-        className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#0A0A0A] text-[15px] font-semibold text-white transition active:scale-[0.99] disabled:opacity-60"
+        borderRadius="16px"
+        background="#0A0A0A"
+        className="mt-1 h-12 w-full text-[15px] font-semibold tracking-tight shadow-lg shadow-black/10 dark:shadow-black/40"
       >
-        {isSubmitting ? <Loader2 className="h-5 w-5 animate-spin" /> : "Sign In"}
-      </button>
+        <span className="inline-flex items-center justify-center gap-2">
+          {isSubmitting ? <Loader2 className="h-5 w-5 animate-spin" /> : "Sign In"}
+        </span>
+      </ShimmerButton>
 
-      <p className="pt-2 text-center text-sm text-neutral-500">
+      <p className="pt-1 text-center text-xs text-neutral-500 dark:text-zinc-400">
         New to Vyaya?{" "}
         <button
           type="button"
           onClick={onSwitchToSignUp}
-          className="font-semibold text-neutral-950 underline-offset-4 hover:underline"
+          className="font-semibold text-neutral-950 underline-offset-4 hover:underline dark:text-zinc-50"
         >
           Create account
         </button>

@@ -1,10 +1,18 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 
+const pkg = JSON.parse(
+  readFileSync(path.resolve(__dirname, "./package.json"), "utf-8")
+) as { version: string };
+
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -15,11 +23,12 @@ export default defineConfig({
         "apple-touch-icon.png",
         "pwa-192x192.png",
         "pwa-512x512.png",
+        "vyaya-logo.png",
       ],
       manifest: {
-        name: "Vyaya — Expense Tracker",
+        name: "Vyaya by Studio HS",
         short_name: "Vyaya",
-        description: "Minimalist dual-currency mobile expense and income tracker",
+        description: "Vyaya by Studio HS — The rhythm of your money.",
         theme_color: "#ffffff",
         background_color: "#ffffff",
         display: "standalone",

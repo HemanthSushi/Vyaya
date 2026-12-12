@@ -13,6 +13,7 @@ import {
   useUpdateTransaction,
 } from "@/hooks/useTransactions";
 import { formatMoney, getCurrencySymbol } from "@/lib/currency";
+import { ShimmerButton } from "@/registry/magicui/shimmer-button";
 import type { TransactionItem, TransactionType } from "@/types/api";
 import { AccountCategoryPicker } from "./AccountCategoryPicker";
 import {
@@ -264,8 +265,8 @@ export function TransactionSheet({
   return (
     <Drawer.Root open={open} onOpenChange={onOpenChange}>
       <Drawer.Portal>
-        <Drawer.Overlay className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[1px]" />
-        <Drawer.Content className="fixed bottom-0 left-1/2 z-50 flex h-[92dvh] w-full max-w-md -translate-x-1/2 flex-col justify-between rounded-t-[28px] bg-white pt-4 outline-none">
+        <Drawer.Overlay className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[1px] dark:bg-black/60" />
+        <Drawer.Content className="fixed bottom-0 left-1/2 z-50 flex h-[92dvh] w-full max-w-md -translate-x-1/2 flex-col justify-between rounded-t-[28px] bg-white pt-4 outline-none dark:bg-zinc-950">
           <Drawer.Title className="sr-only">
             {editingTransaction ? "Edit transaction" : "Add transaction"}
           </Drawer.Title>
@@ -289,7 +290,7 @@ export function TransactionSheet({
                 <button
                   type="button"
                   onClick={() => onOpenChange(false)}
-                  className="w-16 text-left text-sm font-normal text-neutral-500 transition hover:text-neutral-900"
+                  className="w-16 text-left text-sm font-normal text-neutral-500 transition hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-zinc-100"
                 >
                   Cancel
                 </button>
@@ -299,12 +300,12 @@ export function TransactionSheet({
                   onClick={handleToggleType}
                   className={`inline-flex items-center gap-1 text-sm font-semibold capitalize transition ${
                     txType === "income"
-                      ? "text-emerald-600"
-                      : "text-neutral-950"
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-neutral-950 dark:text-zinc-50"
                   }`}
                 >
                   <span>{txType}</span>
-                  <ChevronDown className="h-3.5 w-3.5 text-neutral-400" />
+                  <ChevronDown className="h-3.5 w-3.5 text-neutral-400 dark:text-zinc-500" />
                 </button>
 
                 <div className="flex w-16 justify-end">
@@ -316,7 +317,7 @@ export function TransactionSheet({
                       className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition ${
                         confirmDelete
                           ? "bg-red-600 text-white"
-                          : "text-red-500 hover:bg-red-50"
+                          : "text-red-500 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50"
                       }`}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -328,33 +329,33 @@ export function TransactionSheet({
 
               {/* Center Live Dual-Currency Display + Swap Button */}
               <div className="relative flex flex-1 flex-col items-center justify-center px-5">
-                <p className="text-base font-normal text-neutral-400 tabular-nums">
+                <p className="text-base font-normal text-neutral-400 tabular-nums dark:text-zinc-500">
                   {formatMoney(convertedPreview, targetCurrency)}
                 </p>
 
                 <div className="mt-2 flex flex-col items-center">
                   <div className="inline-flex items-start justify-center tabular-nums">
-                    <span className="mt-1.5 mr-0.5 text-xl font-normal text-neutral-400">
+                    <span className="mt-1.5 mr-0.5 text-xl font-normal text-neutral-400 dark:text-zinc-500">
                       {getCurrencySymbol(inputCurrency)}
                     </span>
                     <span
                       className={`text-[46px] font-medium leading-none tracking-tight ${
                         txType === "income"
-                          ? "text-emerald-600"
-                          : "text-neutral-950"
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-neutral-950 dark:text-zinc-50"
                       }`}
                     >
                       {amountStr}
                     </span>
                   </div>
-                  <div className="mt-2 h-0.5 w-10 rounded-full bg-neutral-200" />
+                  <div className="mt-2 h-0.5 w-10 rounded-full bg-neutral-200 dark:bg-zinc-800" />
                 </div>
 
                 <button
                   type="button"
                   onClick={handleSwapCurrency}
                   aria-label="Swap input currency"
-                  className="absolute right-6 top-1/2 -translate-y-1/2 rounded-full p-2 text-neutral-500 transition hover:bg-[#F5F5F7] active:scale-90"
+                  className="absolute right-6 top-1/2 -translate-y-1/2 rounded-full p-2 text-neutral-500 transition hover:bg-[#F5F5F7] active:scale-90 dark:text-zinc-400 dark:hover:bg-zinc-800"
                 >
                   <RefreshCw className="h-4.5 w-4.5" strokeWidth={1.75} />
                 </button>
@@ -363,8 +364,8 @@ export function TransactionSheet({
               {/* Bottom Controls + Keypad */}
               <div>
                 {/* Date/Time & Inline Add Note */}
-                <div className="flex items-center justify-center gap-1.5 px-5 pb-3 text-xs text-neutral-400">
-                  <label className="relative shrink-0 cursor-pointer hover:text-neutral-600">
+                <div className="flex items-center justify-center gap-1.5 px-5 pb-3 text-xs text-neutral-400 dark:text-zinc-500">
+                  <label className="relative shrink-0 cursor-pointer hover:text-neutral-600 dark:hover:text-zinc-300">
                     <span>{formatReadableDateTime(dateTimeLocal)}</span>
                     <input
                       type="datetime-local"
@@ -382,23 +383,23 @@ export function TransactionSheet({
                     maxLength={280}
                     placeholder="Add Note"
                     size={Math.max(8, Math.min(24, note.length || 8))}
-                    className="bg-transparent text-xs text-neutral-700 placeholder:text-neutral-400 focus:outline-none"
+                    className="bg-transparent text-xs text-neutral-700 placeholder:text-neutral-400 focus:outline-none dark:text-zinc-200 dark:placeholder:text-zinc-500"
                   />
                 </div>
 
                 {/* Account -> Category Selector + Inline Save Pill */}
-                <div className="flex items-center justify-between gap-3 border-y border-neutral-100 px-5 py-3">
+                <div className="flex items-center justify-between gap-3 border-y border-neutral-100 px-5 py-3 dark:border-zinc-800">
                   <button
                     type="button"
                     onClick={() => setShowPicker(true)}
-                    className="flex min-w-0 items-center gap-2 text-left text-sm font-medium text-neutral-900 transition active:opacity-70"
+                    className="flex min-w-0 items-center gap-2 text-left text-sm font-medium text-neutral-900 transition active:opacity-70 dark:text-zinc-100"
                   >
                     <span className="truncate">
                       {selectedAccount
                         ? `${selectedAccount.icon} ${selectedAccount.name}`
                         : "No Account"}
                     </span>
-                    <span className="text-neutral-400">→</span>
+                    <span className="text-neutral-400 dark:text-zinc-500">→</span>
                     <span className="truncate">
                       {selectedCategory
                         ? `${selectedCategory.emoji} ${selectedCategory.name}`
@@ -406,18 +407,17 @@ export function TransactionSheet({
                     </span>
                   </button>
 
-                  <button
+                  <ShimmerButton
                     type="button"
                     disabled={!canSave}
                     onClick={handleSave}
-                    className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold transition active:scale-95 ${
-                      canSave
-                        ? "bg-[#18181B] text-white"
-                        : "bg-[#F5F5F7] text-neutral-400"
-                    }`}
+                    shimmerDuration="2.6s"
+                    className="shrink-0 px-4 py-1.5 text-xs font-semibold shadow-sm"
                   >
-                    {editingTransaction ? "Update" : "Save"}
-                  </button>
+                    <span className="text-center text-xs font-semibold leading-none tracking-tight text-white">
+                      {editingTransaction ? "Update" : "Save"}
+                    </span>
+                  </ShimmerButton>
                 </div>
 
                 {/* Custom Numeric Keypad */}

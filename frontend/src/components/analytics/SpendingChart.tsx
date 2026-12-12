@@ -7,6 +7,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { useTheme } from "@/hooks/useTheme";
 import { formatMoney } from "@/lib/currency";
 import type { AnalyticsBucket, AnalyticsPeriod } from "@/types/api";
 
@@ -44,14 +45,14 @@ function ChartTooltip({
   }
   const point = payload[0].payload;
   return (
-    <div className="rounded-2xl bg-[#18181B] px-3 py-2 text-white shadow-lg">
-      <p className="text-[10px] font-medium uppercase tracking-wider text-neutral-400">
+    <div className="rounded-2xl bg-[#18181B] px-3 py-2 text-white shadow-lg dark:bg-zinc-100 dark:text-zinc-950">
+      <p className="text-[10px] font-medium uppercase tracking-wider text-neutral-400 dark:text-zinc-500">
         {point.label}
       </p>
       <p className="mt-0.5 text-xs font-semibold tabular-nums">
         {formatMoney(point.amount, primaryCurrency)}
       </p>
-      <p className="text-[10px] tabular-nums text-neutral-400">
+      <p className="text-[10px] tabular-nums text-neutral-400 dark:text-zinc-500">
         ≈ {formatMoney(point.secondary, secondaryCurrency)}
       </p>
     </div>
@@ -75,17 +76,16 @@ export function SpendingChart({
   primaryCurrency,
   secondaryCurrency,
 }: SpendingChartProps) {
+  const { theme } = useTheme();
+  const isDark = theme === "dark";
+
   const data: ChartPoint[] = buckets.map((b) => ({
     label: b.label,
     amount: Number(b.amount_primary) || 0,
     secondary: Number(b.amount_secondary) || 0,
   }));
 
-  const rawMax = Math.max(
-    ...data.map((d) => d.amount),
-    averagePrimary,
-    0
-  );
+  const rawMax = Math.max(...data.map((d) => d.amount), averagePrimary, 0);
   const yMax = niceUpperBound(rawMax);
   const showAvgTick =
     averagePrimary > 0 &&
@@ -112,7 +112,11 @@ export function SpendingChart({
             axisLine={false}
             tickLine={false}
             interval={isMonth ? 4 : 0}
-            tick={{ fill: "#A3A3A3", fontSize: 11, fontWeight: 400 }}
+            tick={{
+              fill: isDark ? "#71717A" : "#A3A3A3",
+              fontSize: 11,
+              fontWeight: 400,
+            }}
             dy={6}
           />
           <YAxis
@@ -142,7 +146,15 @@ export function SpendingChart({
                   x={Number(props.x ?? 0) + 4}
                   y={Number(props.y ?? 0) + 3}
                   textAnchor="start"
-                  fill={isAvg ? "#18181B" : "#C4C4C8"}
+                  fill={
+                    isAvg
+                      ? isDark
+                        ? "#FAFAFA"
+                        : "#18181B"
+                      : isDark
+                        ? "#52525B"
+                        : "#C4C4C8"
+                  }
                   fontSize={10.5}
                   fontWeight={isAvg ? 600 : 400}
                 >
@@ -163,17 +175,20 @@ export function SpendingChart({
           {averagePrimary > 0 && (
             <ReferenceLine
               y={averagePrimary}
-              stroke="#E5E5EA"
+              stroke={isDark ? "#27272A" : "#E5E5EA"}
               strokeDasharray="3 3"
               strokeWidth={1.25}
             />
           )}
           <Bar
             dataKey="amount"
-            fill="#18181B"
+            fill={isDark ? "#FAFAFA" : "#18181B"}
             radius={barRadius}
             maxBarSize={isMonth ? 8 : 20}
-            background={{ fill: "#F4F4F6", radius: isMonth ? 3 : 5 }}
+            background={{
+              fill: isDark ? "#18181B" : "#F4F4F6",
+              radius: isMonth ? 3 : 5,
+            }}
           />
         </BarChart>
       </ResponsiveContainer>

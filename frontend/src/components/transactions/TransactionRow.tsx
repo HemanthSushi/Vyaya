@@ -26,7 +26,7 @@ export function TransactionRow({
       onClick={() => onSelect(transaction)}
       className="flex w-full items-center gap-3.5 text-left transition active:opacity-70"
     >
-      {/* Bare native emoji on white canvas */}
+      {/* Bare native emoji on canvas */}
       <span className="flex w-8 shrink-0 items-center justify-center text-[22px] leading-none">
         {transaction.category_emoji}
       </span>
@@ -34,27 +34,33 @@ export function TransactionRow({
       {/* Inset text + amount block with subtle bottom hairline */}
       <div
         className={`flex min-w-0 flex-1 items-center justify-between gap-3 py-3 ${
-          isLast ? "" : "border-b border-neutral-100"
+          isLast ? "" : "border-b border-neutral-100 dark:border-zinc-800/80"
         }`}
       >
         <div className="min-w-0">
-          <p className="truncate text-[15px] font-medium text-neutral-950">
+          <p className="truncate text-[15px] font-medium text-neutral-950 dark:text-zinc-50">
             {transaction.category_name}
           </p>
-          <p className="mt-0.5 truncate text-xs text-neutral-400">{subtext}</p>
+          <p className="mt-0.5 truncate text-xs text-neutral-400 dark:text-zinc-500">
+            {subtext}
+          </p>
         </div>
 
         <div className="shrink-0 text-right">
           <p
             className={`text-[15px] font-medium tabular-nums ${
-              isIncome ? "text-emerald-500" : "text-neutral-950"
+              isIncome
+                ? "text-emerald-500 dark:text-emerald-400"
+                : "text-neutral-950 dark:text-zinc-50"
             }`}
           >
             {formatMoney(transaction.display_amount, transaction.display_currency)}
           </p>
           <p
             className={`mt-0.5 text-xs tabular-nums ${
-              isIncome ? "text-emerald-500/80" : "text-neutral-400"
+              isIncome
+                ? "text-emerald-500/80 dark:text-emerald-400/80"
+                : "text-neutral-400 dark:text-zinc-500"
             }`}
           >
             {formatMoney(

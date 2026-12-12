@@ -58,6 +58,24 @@ class ResendOtpRequest(BaseModel):
     email: EmailStr
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr
+    otp: str = Field(min_length=6, max_length=6)
+    new_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("otp")
+    @classmethod
+    def validate_otp(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not _OTP_RE.fullmatch(cleaned):
+            raise ValueError("OTP must be a 6-digit numeric code.")
+        return cleaned
+
+
 class SignInRequest(BaseModel):
     identifier: str = Field(min_length=3, max_length=255)
     password: str = Field(min_length=1, max_length=128)
@@ -74,6 +92,7 @@ class UserResponse(BaseModel):
     is_verified: bool
     primary_currency: str
     secondary_currency: str
+    last_login_at: datetime | None = None
     created_at: datetime
 
 

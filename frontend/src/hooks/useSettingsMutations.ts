@@ -25,6 +25,32 @@ export function useUpdateProfile() {
   });
 }
 
+export function useSendPasswordOtp() {
+  return useMutation({
+    mutationFn: () =>
+      apiRequest<{ message: string; expires_in_seconds: number }>(
+        "/users/me/password/send-otp",
+        {
+          method: "POST",
+        }
+      ),
+  });
+}
+
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: (payload: {
+      current_password: string;
+      new_password: string;
+      otp: string;
+    }) =>
+      apiRequest<{ message: string }>("/users/me/password", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+  });
+}
+
 export function useUpdateAccount() {
   const qc = useQueryClient();
   return useMutation({
@@ -36,6 +62,7 @@ export function useUpdateAccount() {
       name?: string;
       type?: AccountType;
       icon?: string;
+      initial_balance?: string;
       is_default?: boolean;
     }) =>
       apiRequest<Account>(`/accounts/${id}`, {

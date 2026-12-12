@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import asc, desc, select, update
@@ -8,14 +9,76 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.models.account import Account
+from app.models.enums import TransactionType
+from app.models.transaction import Transaction
 from app.models.user import User
 from app.schemas.account import (
     AccountCreateRequest,
     AccountResponse,
     AccountUpdateRequest,
 )
+from app.services.currency_service import quantize_amount
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
+
+
+def _amount_in_primary(
+    base_amount: Decimal,
+    base_currency: str,
+    converted_amount: Decimal,
+    secondary_currency: str,
+    primary_currency: str,
+) -> Decimal:
+    if base_currency == primary_currency:
+        return Decimal(base_amount)
+    if secondary_currency == primary_currency:
+        return Decimal(converted_amount)
+    return Decimal(base_amount)
+
+
+async def _account_deltas(
+    db: AsyncSession,
+    user: User,
+) -> dict[uuid.UUID, Decimal]:
+    """Compute net (income - expense) per account in the user's primary currency."""
+    stmt = select(
+        Transaction.account_id,
+        Transaction.type,
+        Transaction.base_amount,
+        Transaction.base_currency,
+        Transaction.converted_amount,
+        Transaction.secondary_currency,
+    ).where(
+        Transaction.user_id == user.id,
+        Transaction.account_id.is_not(None),
+    )
+    rows = (await db.execute(stmt)).all()
+    deltas: dict[uuid.UUID, Decimal] = {}
+    for acc_id, tx_type, base_amt, base_curr, conv_amt, sec_curr in rows:
+        if acc_id is None:
+            continue
+        amt = _amount_in_primary(
+            base_amt, base_curr, conv_amt, sec_curr, user.primary_currency
+        )
+        signed = amt if tx_type == TransactionType.INCOME else -amt
+        deltas[acc_id] = deltas.get(acc_id, Decimal("0.00")) + signed
+    return deltas
+
+
+def _to_account_response(
+    account: Account, delta: Decimal = Decimal("0.00")
+) -> AccountResponse:
+    current = quantize_amount(Decimal(account.initial_balance) + delta, 2)
+    return AccountResponse(
+        id=account.id,
+        name=account.name,
+        type=account.type,
+        icon=account.icon,
+        initial_balance=quantize_amount(Decimal(account.initial_balance), 2),
+        current_balance=current,
+        is_default=account.is_default,
+        created_at=account.created_at,
+    )
 
 
 @router.get("", response_model=list[AccountResponse])
@@ -23,14 +86,18 @@ async def list_accounts(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> list[AccountResponse]:
-    """List active (non-archived) payment accounts for the current user."""
+    """List active (non-archived) payment accounts with live computed balances."""
     stmt = (
         select(Account)
         .where(Account.user_id == current_user.id, Account.is_archived.is_(False))
         .order_by(desc(Account.is_default), asc(Account.created_at))
     )
     accounts = list((await db.scalars(stmt)).all())
-    return [AccountResponse.model_validate(acc) for acc in accounts]
+    deltas = await _account_deltas(db, current_user)
+    return [
+        _to_account_response(acc, deltas.get(acc.id, Decimal("0.00")))
+        for acc in accounts
+    ]
 
 
 @router.post("", response_model=AccountResponse, status_code=status.HTTP_201_CREATED)
@@ -52,6 +119,7 @@ async def create_account(
         name=payload.name,
         type=payload.type,
         icon=payload.icon,
+        initial_balance=quantize_amount(payload.initial_balance, 2),
         is_default=payload.is_default,
     )
     db.add(account)
@@ -65,7 +133,7 @@ async def create_account(
         ) from exc
 
     await db.refresh(account)
-    return AccountResponse.model_validate(account)
+    return _to_account_response(account, Decimal("0.00"))
 
 
 @router.patch("/{account_id}", response_model=AccountResponse)
@@ -75,7 +143,7 @@ async def update_account(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> AccountResponse:
-    """Update an active account or promote it to default."""
+    """Update an active account's details, initial balance, or default flag."""
     account = await db.scalar(
         select(Account).where(
             Account.id == account_id,
@@ -103,6 +171,8 @@ async def update_account(
         account.type = payload.type
     if payload.icon is not None:
         account.icon = payload.icon
+    if payload.initial_balance is not None:
+        account.initial_balance = quantize_amount(payload.initial_balance, 2)
     if payload.is_default is not None:
         account.is_default = payload.is_default
 
@@ -116,7 +186,8 @@ async def update_account(
         ) from exc
 
     await db.refresh(account)
-    return AccountResponse.model_validate(account)
+    deltas = await _account_deltas(db, current_user)
+    return _to_account_response(account, deltas.get(account.id, Decimal("0.00")))
 
 
 @router.delete("/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
