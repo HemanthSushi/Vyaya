@@ -44,7 +44,7 @@ class Settings(BaseSettings):
 
     DEFAULT_PRIMARY_CURRENCY: str = "INR"
     DEFAULT_SECONDARY_CURRENCY: str = "USD"
-    EXCHANGE_RATE_API_URL: str = "https://api.frankfurter.app"
+    EXCHANGE_RATE_API_URL: str = "https://api.frankfurter.dev/v1"
 
     CORS_ORIGINS: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
 
@@ -58,6 +58,15 @@ class Settings(BaseSettings):
             return value.replace("postgresql://", "postgresql+asyncpg://", 1)
         return value
 
+    @field_validator("REDIS_URL", mode="before")
+    @classmethod
+    def normalize_upstash_redis_url(cls, value: str) -> str:
+        """Ensure Upstash Redis URLs use TLS (rediss://)."""
+        cleaned = value.strip()
+        if cleaned.startswith("redis://") and ".upstash.io" in cleaned:
+            return cleaned.replace("redis://", "rediss://", 1)
+        return cleaned
+
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:
@@ -69,7 +78,7 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in stripped.split(",") if origin.strip()]
         return value
 
-    @field_validator("COOKIE_DOMAIN", mode="before")
+    @field_validator("COOKIE_DOMAIN", "COOKIE_SAMESITE", mode="before")
     @classmethod
     def empty_str_to_none(cls, value: str | None) -> str | None:
         if value is not None and value.strip() == "":

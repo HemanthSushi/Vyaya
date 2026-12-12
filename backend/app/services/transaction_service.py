@@ -127,10 +127,9 @@ async def get_transaction_feed(
     zone = resolve_timezone(tz)
     week_start_utc, week_end_utc, today_local = _current_week_utc_bounds(zone)
 
-    # Weekly spent total across all expense entries in the current Mon-Sun local week
+    # Weekly spent & income totals in the current Mon-Sun local week
     weekly_stmt = select(Transaction).where(
         Transaction.user_id == user.id,
-        Transaction.type == TransactionType.EXPENSE,
         Transaction.transacted_at >= week_start_utc,
         Transaction.transacted_at < week_end_utc,
     )
@@ -138,8 +137,12 @@ async def get_transaction_feed(
 
     weekly_spent = Decimal("0.00")
     weekly_spent_secondary = Decimal("0.00")
+    weekly_income = Decimal("0.00")
     for row in weekly_rows:
         p_amt, _, s_amt, s_curr = await resolve_primary_secondary_amounts(db, redis, row, user)
+        if row.type == TransactionType.INCOME:
+            weekly_income += p_amt
+            continue
         weekly_spent += p_amt
         if s_curr == user.secondary_currency:
             weekly_spent_secondary += s_amt
@@ -197,6 +200,7 @@ async def get_transaction_feed(
         secondary_currency=user.secondary_currency,
         weekly_spent=quantize_amount(weekly_spent, 2),
         weekly_spent_secondary=quantize_amount(weekly_spent_secondary, 2),
+        weekly_income=quantize_amount(weekly_income, 2),
         total_count=total_count,
         has_more=(offset + len(rows)) < total_count,
         days=days,

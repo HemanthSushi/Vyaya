@@ -72,7 +72,7 @@ async def get_supported_currencies(redis: aioredis.Redis) -> dict[str, str]:
 
     url = f"{settings.EXCHANGE_RATE_API_URL.rstrip('/')}/currencies"
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
             response = await client.get(url)
             response.raise_for_status()
             data = response.json()
@@ -184,7 +184,7 @@ async def get_exchange_rate(
     # 3. Fetch live from Frankfurter API
     url = f"{settings.EXCHANGE_RATE_API_URL.rstrip('/')}/latest"
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
             response = await client.get(url, params={"from": base, "to": target})
             response.raise_for_status()
             data = response.json()

@@ -105,6 +105,7 @@ class TransactionFeedResponse(BaseModel):
     secondary_currency: str
     weekly_spent: Decimal
     weekly_spent_secondary: Decimal
+    weekly_income: Decimal = Decimal("0.00")
     total_count: int
     has_more: bool
     days: list[TransactionDayGroup]

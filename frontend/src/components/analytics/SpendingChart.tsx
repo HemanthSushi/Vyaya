@@ -44,7 +44,7 @@ function ChartTooltip({
   }
   const point = payload[0].payload;
   return (
-    <div className="rounded-2xl bg-[#0A0A0A] px-3 py-2 text-white shadow-lg">
+    <div className="rounded-2xl bg-[#18181B] px-3 py-2 text-white shadow-lg">
       <p className="text-[10px] font-medium uppercase tracking-wider text-neutral-400">
         {point.label}
       </p>
@@ -56,6 +56,16 @@ function ChartTooltip({
       </p>
     </div>
   );
+}
+
+function niceUpperBound(rawMax: number): number {
+  if (rawMax <= 0) return 100;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(rawMax)));
+  const normalized = rawMax / magnitude;
+  if (normalized <= 1) return magnitude;
+  if (normalized <= 2) return 2 * magnitude;
+  if (normalized <= 5) return 5 * magnitude;
+  return 10 * magnitude;
 }
 
 export function SpendingChart({
@@ -71,33 +81,78 @@ export function SpendingChart({
     secondary: Number(b.amount_secondary) || 0,
   }));
 
+  const rawMax = Math.max(
+    ...data.map((d) => d.amount),
+    averagePrimary,
+    0
+  );
+  const yMax = niceUpperBound(rawMax);
+  const showAvgTick =
+    averagePrimary > 0 &&
+    averagePrimary < yMax * 0.88 &&
+    averagePrimary > yMax * 0.12;
+
+  const yTicks = showAvgTick ? [0, averagePrimary, yMax] : [0, yMax];
+
   const isMonth = period === "month";
   const barRadius: [number, number, number, number] = isMonth
-    ? [4, 4, 0, 0]
-    : [8, 8, 0, 0];
+    ? [3, 3, 3, 3]
+    : [5, 5, 5, 5];
 
   return (
-    <div className="h-52 w-full">
+    <div className="h-48 w-full">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart
           data={data}
-          margin={{ top: 12, right: 4, left: 4, bottom: 0 }}
-          barCategoryGap={isMonth ? "22%" : "28%"}
+          margin={{ top: 10, right: 6, left: 0, bottom: 0 }}
+          barCategoryGap={isMonth ? "22%" : "30%"}
         >
           <XAxis
             dataKey="label"
             axisLine={false}
             tickLine={false}
             interval={isMonth ? 4 : 0}
-            tick={{ fill: "#A3A3A3", fontSize: 11, fontWeight: 500 }}
+            tick={{ fill: "#A3A3A3", fontSize: 11, fontWeight: 400 }}
             dy={6}
           />
           <YAxis
-            hide
-            domain={[0, (dataMax: number) => Math.max(dataMax, 1)]}
+            orientation="right"
+            axisLine={false}
+            tickLine={false}
+            width={48}
+            domain={[0, yMax]}
+            ticks={yTicks}
+            tick={(props: {
+              x?: number | string;
+              y?: number | string;
+              payload?: { value?: number };
+            }) => {
+              const val = Number(props.payload?.value ?? 0);
+              const isAvg =
+                showAvgTick && Math.abs(val - averagePrimary) < 0.01;
+              const formatted =
+                val === 0
+                  ? "0"
+                  : val.toLocaleString("en-US", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    });
+              return (
+                <text
+                  x={Number(props.x ?? 0) + 4}
+                  y={Number(props.y ?? 0) + 3}
+                  textAnchor="start"
+                  fill={isAvg ? "#18181B" : "#C4C4C8"}
+                  fontSize={10.5}
+                  fontWeight={isAvg ? 600 : 400}
+                >
+                  {formatted}
+                </text>
+              );
+            }}
           />
           <Tooltip
-            cursor={{ fill: "rgba(10, 10, 10, 0.03)" }}
+            cursor={{ fill: "transparent" }}
             content={
               <ChartTooltip
                 primaryCurrency={primaryCurrency}
@@ -108,24 +163,17 @@ export function SpendingChart({
           {averagePrimary > 0 && (
             <ReferenceLine
               y={averagePrimary}
-              stroke="#A3A3A3"
-              strokeDasharray="4 4"
+              stroke="#E5E5EA"
+              strokeDasharray="3 3"
               strokeWidth={1.25}
-              label={{
-                value: "avg",
-                position: "insideTopRight",
-                fill: "#A3A3A3",
-                fontSize: 10,
-                fontWeight: 600,
-              }}
             />
           )}
           <Bar
             dataKey="amount"
-            fill="#0A0A0A"
+            fill="#18181B"
             radius={barRadius}
-            maxBarSize={isMonth ? 10 : 28}
-            background={{ fill: "#F5F5F7", radius: isMonth ? 4 : 8 }}
+            maxBarSize={isMonth ? 8 : 20}
+            background={{ fill: "#F4F4F6", radius: isMonth ? 3 : 5 }}
           />
         </BarChart>
       </ResponsiveContainer>

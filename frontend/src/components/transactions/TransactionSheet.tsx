@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Drawer } from "vaul";
-import { ArrowUpDown, Calendar, ChevronRight, Trash2 } from "lucide-react";
+import { ChevronDown, RefreshCw, Trash2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import {
   useAccounts,
@@ -25,6 +25,7 @@ interface TransactionSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editingTransaction: TransactionItem | null;
+  onSaveError?: (message: string) => void;
 }
 
 function toLocalDateTimeInput(date: Date): string {
@@ -47,13 +48,13 @@ function formatReadableDateTime(localValue: string): string {
     hour: "numeric",
     minute: "2-digit",
   });
-  if (sameDay) return `Today, ${timePart}`;
+  if (sameDay) return `Today at ${timePart}`;
 
   const datePart = d.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
   });
-  return `${datePart}, ${timePart}`;
+  return `${datePart} at ${timePart}`;
 }
 
 function formatAmountStringForEdit(raw: string): string {
@@ -66,6 +67,7 @@ export function TransactionSheet({
   open,
   onOpenChange,
   editingTransaction,
+  onSaveError,
 }: TransactionSheetProps) {
   const { user } = useAuth();
   const primaryCurrency = user?.primary_currency ?? "INR";
@@ -131,7 +133,6 @@ export function TransactionSheet({
     primaryCurrency,
   ]);
 
-  // Keep category aligned when switching Expense <-> Income
   useEffect(() => {
     if (!open || filteredCategories.length === 0) return;
     const stillValid = filteredCategories.some((c) => c.id === categoryId);
@@ -146,8 +147,7 @@ export function TransactionSheet({
   const { data: rateQuote } = useExchangeRate(inputCurrency, targetCurrency);
   const numericAmount = Number(amountStr) || 0;
   const activeRate = rateQuote ? Number(rateQuote.rate) : 0;
-  const convertedPreview =
-    activeRate > 0 ? numericAmount * activeRate : 0;
+  const convertedPreview = activeRate > 0 ? numericAmount * activeRate : 0;
 
   const selectedAccount =
     accounts.find((a) => a.id === accountId) ?? null;
@@ -156,7 +156,9 @@ export function TransactionSheet({
     allCategories.find((c) => c.id === categoryId) ??
     null;
 
-  const handleTypeSwitch = (nextType: TransactionType) => {
+  const handleToggleType = () => {
+    const nextType: TransactionType =
+      txType === "expense" ? "income" : "expense";
     setTxType(nextType);
     const firstMatch = allCategories.find((c) => c.type === nextType);
     if (firstMatch) setCategoryId(firstMatch.id);
@@ -187,41 +189,61 @@ export function TransactionSheet({
           : 1;
 
     if (editingTransaction) {
-      updateTx.mutate({
-        id: editingTransaction.id,
-        type: txType,
-        category_id: selectedCategory.id,
-        account_id: accountId,
-        clear_account: accountId === null,
-        base_amount: numericAmount.toFixed(2),
-        base_currency: inputCurrency,
-        secondary_currency: targetCurrency,
-        note: note.trim() || null,
-        transacted_at: isoDate,
-        _meta: {
-          user,
-          category: selectedCategory,
-          account: selectedAccount,
-          rate: effectiveRate,
+      updateTx.mutate(
+        {
+          id: editingTransaction.id,
+          type: txType,
+          category_id: selectedCategory.id,
+          account_id: accountId,
+          clear_account: accountId === null,
+          base_amount: numericAmount.toFixed(2),
+          base_currency: inputCurrency,
+          secondary_currency: targetCurrency,
+          note: note.trim() || null,
+          transacted_at: isoDate,
+          _meta: {
+            user,
+            category: selectedCategory,
+            account: selectedAccount,
+            rate: effectiveRate,
+          },
         },
-      });
+        {
+          onError: (err) => {
+            onSaveError?.(
+              err instanceof Error
+                ? err.message
+                : "Could not update transaction."
+            );
+          },
+        }
+      );
     } else {
-      createTx.mutate({
-        type: txType,
-        category_id: selectedCategory.id,
-        account_id: accountId,
-        base_amount: numericAmount.toFixed(2),
-        base_currency: inputCurrency,
-        secondary_currency: targetCurrency,
-        note: note.trim() || null,
-        transacted_at: isoDate,
-        _meta: {
-          user,
-          category: selectedCategory,
-          account: selectedAccount,
-          rate: effectiveRate,
+      createTx.mutate(
+        {
+          type: txType,
+          category_id: selectedCategory.id,
+          account_id: accountId,
+          base_amount: numericAmount.toFixed(2),
+          base_currency: inputCurrency,
+          secondary_currency: targetCurrency,
+          note: note.trim() || null,
+          transacted_at: isoDate,
+          _meta: {
+            user,
+            category: selectedCategory,
+            account: selectedAccount,
+            rate: effectiveRate,
+          },
         },
-      });
+        {
+          onError: (err) => {
+            onSaveError?.(
+              err instanceof Error ? err.message : "Could not save transaction."
+            );
+          },
+        }
+      );
     }
 
     onOpenChange(false);
@@ -242,157 +264,166 @@ export function TransactionSheet({
   return (
     <Drawer.Root open={open} onOpenChange={onOpenChange}>
       <Drawer.Portal>
-        <Drawer.Overlay className="fixed inset-0 z-40 bg-black/35 backdrop-blur-[1px]" />
-        <Drawer.Content className="fixed bottom-0 left-1/2 z-50 w-full max-w-md -translate-x-1/2 rounded-t-[28px] bg-white px-5 pt-3 pb-safe outline-none">
-          <Drawer.Handle className="mx-auto mb-3 h-1 w-10 rounded-full bg-neutral-200" />
+        <Drawer.Overlay className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[1px]" />
+        <Drawer.Content className="fixed bottom-0 left-1/2 z-50 flex h-[92dvh] w-full max-w-md -translate-x-1/2 flex-col justify-between rounded-t-[28px] bg-white pt-4 outline-none">
           <Drawer.Title className="sr-only">
             {editingTransaction ? "Edit transaction" : "Add transaction"}
           </Drawer.Title>
 
           {showPicker ? (
-            <AccountCategoryPicker
-              accounts={accounts}
-              categories={filteredCategories}
-              selectedAccountId={accountId}
-              selectedCategoryId={categoryId}
-              onSelectAccount={setAccountId}
-              onSelectCategory={setCategoryId}
-              onClose={() => setShowPicker(false)}
-            />
+            <div className="px-5 pb-safe">
+              <AccountCategoryPicker
+                accounts={accounts}
+                categories={filteredCategories}
+                selectedAccountId={accountId}
+                selectedCategoryId={categoryId}
+                onSelectAccount={setAccountId}
+                onSelectCategory={setCategoryId}
+                onClose={() => setShowPicker(false)}
+              />
+            </div>
           ) : (
-            <div className="space-y-4 pb-2">
-              {/* Top segmented toggle + optional delete */}
-              <div className="flex items-center justify-between">
-                <div className="w-16" />
-                <div className="inline-flex rounded-full bg-[#F5F5F7] p-1">
-                  {(["expense", "income"] as const).map((mode) => {
-                    const active = txType === mode;
-                    return (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => handleTypeSwitch(mode)}
-                        className={`rounded-full px-4 py-1.5 text-xs font-semibold capitalize transition ${
-                          active
-                            ? "bg-white text-neutral-950 shadow-xs"
-                            : "text-neutral-500"
-                        }`}
-                      >
-                        {mode}
-                      </button>
-                    );
-                  })}
-                </div>
+            <>
+              {/* Top Header: Cancel | Expense/Income | Delete (edit) */}
+              <header className="flex items-center justify-between px-5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => onOpenChange(false)}
+                  className="w-16 text-left text-sm font-normal text-neutral-500 transition hover:text-neutral-900"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleToggleType}
+                  className={`inline-flex items-center gap-1 text-sm font-semibold capitalize transition ${
+                    txType === "income"
+                      ? "text-emerald-600"
+                      : "text-neutral-950"
+                  }`}
+                >
+                  <span>{txType}</span>
+                  <ChevronDown className="h-3.5 w-3.5 text-neutral-400" />
+                </button>
+
                 <div className="flex w-16 justify-end">
                   {editingTransaction && (
                     <button
                       type="button"
                       onClick={handleDelete}
                       aria-label="Delete transaction"
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold transition ${
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition ${
                         confirmDelete
                           ? "bg-red-600 text-white"
-                          : "bg-[#F5F5F7] text-red-600"
+                          : "text-red-500 hover:bg-red-50"
                       }`}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      {confirmDelete && <span>Confirm</span>}
+                      {confirmDelete && <span>Delete</span>}
                     </button>
                   )}
                 </div>
+              </header>
+
+              {/* Center Live Dual-Currency Display + Swap Button */}
+              <div className="relative flex flex-1 flex-col items-center justify-center px-5">
+                <p className="text-base font-normal text-neutral-400 tabular-nums">
+                  {formatMoney(convertedPreview, targetCurrency)}
+                </p>
+
+                <div className="mt-2 flex flex-col items-center">
+                  <div className="inline-flex items-start justify-center tabular-nums">
+                    <span className="mt-1.5 mr-0.5 text-xl font-normal text-neutral-400">
+                      {getCurrencySymbol(inputCurrency)}
+                    </span>
+                    <span
+                      className={`text-[46px] font-medium leading-none tracking-tight ${
+                        txType === "income"
+                          ? "text-emerald-600"
+                          : "text-neutral-950"
+                      }`}
+                    >
+                      {amountStr}
+                    </span>
+                  </div>
+                  <div className="mt-2 h-0.5 w-10 rounded-full bg-neutral-200" />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleSwapCurrency}
+                  aria-label="Swap input currency"
+                  className="absolute right-6 top-1/2 -translate-y-1/2 rounded-full p-2 text-neutral-500 transition hover:bg-[#F5F5F7] active:scale-90"
+                >
+                  <RefreshCw className="h-4.5 w-4.5" strokeWidth={1.75} />
+                </button>
               </div>
 
-              {/* Live Dual-Currency Display + Swap Button */}
-              <div className="flex flex-col items-center py-1 text-center">
-                <div className="flex items-center justify-center gap-2">
-                  <span
-                    className={`text-4xl font-bold tracking-tight ${
-                      txType === "income"
-                        ? "text-emerald-600"
-                        : "text-neutral-950"
-                    }`}
-                  >
-                    {getCurrencySymbol(inputCurrency)}
-                    {amountStr}
-                  </span>
+              {/* Bottom Controls + Keypad */}
+              <div>
+                {/* Date/Time & Inline Add Note */}
+                <div className="flex items-center justify-center gap-1.5 px-5 pb-3 text-xs text-neutral-400">
+                  <label className="relative shrink-0 cursor-pointer hover:text-neutral-600">
+                    <span>{formatReadableDateTime(dateTimeLocal)}</span>
+                    <input
+                      type="datetime-local"
+                      value={dateTimeLocal}
+                      onChange={(e) => setDateTimeLocal(e.target.value)}
+                      aria-label="Transaction date and time"
+                      className="absolute inset-0 cursor-pointer opacity-0"
+                    />
+                  </label>
+                  <span>·</span>
+                  <input
+                    type="text"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    maxLength={280}
+                    placeholder="Add Note"
+                    size={Math.max(8, Math.min(24, note.length || 8))}
+                    className="bg-transparent text-xs text-neutral-700 placeholder:text-neutral-400 focus:outline-none"
+                  />
+                </div>
+
+                {/* Account -> Category Selector + Inline Save Pill */}
+                <div className="flex items-center justify-between gap-3 border-y border-neutral-100 px-5 py-3">
                   <button
                     type="button"
-                    onClick={handleSwapCurrency}
-                    aria-label="Swap input currency"
-                    className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] px-2.5 py-1 text-xs font-semibold text-neutral-700 transition active:scale-95"
+                    onClick={() => setShowPicker(true)}
+                    className="flex min-w-0 items-center gap-2 text-left text-sm font-medium text-neutral-900 transition active:opacity-70"
                   >
-                    <span>{inputCurrency}</span>
-                    <ArrowUpDown className="h-3 w-3" />
+                    <span className="truncate">
+                      {selectedAccount
+                        ? `${selectedAccount.icon} ${selectedAccount.name}`
+                        : "No Account"}
+                    </span>
+                    <span className="text-neutral-400">→</span>
+                    <span className="truncate">
+                      {selectedCategory
+                        ? `${selectedCategory.emoji} ${selectedCategory.name}`
+                        : "Category"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!canSave}
+                    onClick={handleSave}
+                    className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold transition active:scale-95 ${
+                      canSave
+                        ? "bg-[#18181B] text-white"
+                        : "bg-[#F5F5F7] text-neutral-400"
+                    }`}
+                  >
+                    {editingTransaction ? "Update" : "Save"}
                   </button>
                 </div>
-                <p className="mt-1 text-xs font-medium text-neutral-400">
-                  {activeRate > 0
-                    ? `≈ ${formatMoney(convertedPreview, targetCurrency)} ${targetCurrency}`
-                    : `Fetching ${targetCurrency} rate...`}
-                </p>
+
+                {/* Custom Numeric Keypad */}
+                <NumericKeypad onKeyPress={handleKeypadPress} />
               </div>
-
-              {/* Account -> Category Selector Pill */}
-              <button
-                type="button"
-                onClick={() => setShowPicker(true)}
-                className="flex w-full items-center justify-between rounded-2xl bg-[#F5F5F7] px-4 py-3 text-left transition active:scale-[0.99]"
-              >
-                <div className="flex items-center gap-2 text-sm font-medium text-neutral-900">
-                  <span>
-                    {selectedAccount
-                      ? `${selectedAccount.icon} ${selectedAccount.name}`
-                      : "No Account"}
-                  </span>
-                  <span className="text-neutral-400">→</span>
-                  <span>
-                    {selectedCategory
-                      ? `${selectedCategory.emoji} ${selectedCategory.name}`
-                      : "Select Category"}
-                  </span>
-                </div>
-                <ChevronRight className="h-4 w-4 text-neutral-400" />
-              </button>
-
-              {/* Date/Time + Add Note Row */}
-              <div className="grid grid-cols-[auto_1fr] gap-2">
-                <label className="relative flex h-11 cursor-pointer items-center gap-1.5 rounded-2xl bg-[#F5F5F7] px-3 text-xs font-medium text-neutral-700">
-                  <Calendar className="h-3.5 w-3.5 text-neutral-500" />
-                  <span className="whitespace-nowrap">
-                    {formatReadableDateTime(dateTimeLocal)}
-                  </span>
-                  <input
-                    type="datetime-local"
-                    value={dateTimeLocal}
-                    onChange={(e) => setDateTimeLocal(e.target.value)}
-                    aria-label="Transaction date and time"
-                    className="absolute inset-0 cursor-pointer opacity-0"
-                  />
-                </label>
-
-                <input
-                  type="text"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  maxLength={280}
-                  placeholder="Add note..."
-                  className="h-11 w-full rounded-2xl bg-[#F5F5F7] px-3.5 text-sm text-neutral-950 placeholder:text-neutral-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-neutral-950"
-                />
-              </div>
-
-              {/* Custom Numeric Keypad */}
-              <NumericKeypad onKeyPress={handleKeypadPress} />
-
-              {/* Save Action */}
-              <button
-                type="button"
-                disabled={!canSave}
-                onClick={handleSave}
-                className="flex h-12 w-full items-center justify-center rounded-2xl bg-[#0A0A0A] text-[15px] font-semibold text-white transition active:scale-[0.99] disabled:opacity-35"
-              >
-                {editingTransaction ? "Save Changes" : "Save"}
-              </button>
-            </div>
+            </>
           )}
         </Drawer.Content>
       </Drawer.Portal>

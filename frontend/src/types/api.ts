@@ -79,6 +79,7 @@ export interface TransactionFeedResponse {
   secondary_currency: string;
   weekly_spent: string;
   weekly_spent_secondary: string;
+  weekly_income: string;
   total_count: number;
   has_more: boolean;
   days: TransactionDayGroup[];

@@ -17,7 +17,7 @@ export function BottomNav({ activeTab, onChangeTab }: BottomNavProps) {
   return (
     <nav
       aria-label="Primary"
-      className="fixed bottom-0 left-1/2 z-30 w-full max-w-md -translate-x-1/2 border-t border-neutral-100 bg-white/90 px-6 pt-2 pb-safe backdrop-blur-md"
+      className="fixed bottom-0 left-1/2 z-30 w-full max-w-md -translate-x-1/2 border-t border-neutral-100 bg-white/95 px-8 pt-2.5 pb-safe backdrop-blur-md"
     >
       <div className="grid grid-cols-3 items-center">
         {TABS.map(({ id, label, icon: Icon }) => {
@@ -27,16 +27,15 @@ export function BottomNav({ activeTab, onChangeTab }: BottomNavProps) {
               key={id}
               type="button"
               onClick={() => onChangeTab(id)}
+              aria-label={label}
               aria-current={isActive ? "page" : undefined}
-              className={`flex flex-col items-center justify-center gap-1 py-1 text-[11px] font-medium transition-colors ${
-                isActive ? "text-[#0A0A0A]" : "text-neutral-400 hover:text-neutral-600"
+              className={`flex items-center justify-center py-1.5 transition-colors ${
+                isActive
+                  ? "text-[#18181B]"
+                  : "text-neutral-300 hover:text-neutral-500"
               }`}
             >
-              <Icon
-                className="h-5 w-5"
-                strokeWidth={isActive ? 2.25 : 1.75}
-              />
-              <span>{label}</span>
+              <Icon className="h-5 w-5" strokeWidth={isActive ? 2.2 : 1.75} />
             </button>
           );
         })}

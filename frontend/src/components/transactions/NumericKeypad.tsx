@@ -1,15 +1,15 @@
 import { Delete } from "lucide-react";
 
 const KEYPAD_KEYS = [
-  "1",
-  "2",
-  "3",
-  "4",
-  "5",
-  "6",
   "7",
   "8",
   "9",
+  "4",
+  "5",
+  "6",
+  "1",
+  "2",
+  "3",
   ".",
   "0",
   "backspace",
@@ -29,13 +29,11 @@ export function applyKeypadInput(current: string, key: KeypadKey): string {
     return `${current}.`;
   }
 
-  // Digit key ("0"-"9")
   if (current === "0") {
     return key === "0" ? "0" : key;
   }
 
   const next = `${current}${key}`;
-  // Limit to 9 integer digits and 2 decimal places
   if (!/^\d{1,9}(\.\d{0,2})?$/.test(next)) {
     return current;
   }
@@ -51,7 +49,7 @@ export function NumericKeypad({ onKeyPress }: NumericKeypadProps) {
     <div
       role="group"
       aria-label="Amount keypad"
-      className="grid grid-cols-3 gap-2 select-none"
+      className="grid grid-cols-3 bg-[#FAFAFB] px-3 pt-2 pb-safe select-none"
     >
       {KEYPAD_KEYS.map((key) => {
         const isBackspace = key === "backspace";
@@ -60,10 +58,16 @@ export function NumericKeypad({ onKeyPress }: NumericKeypadProps) {
             key={key}
             type="button"
             onClick={() => onKeyPress(key)}
-            aria-label={isBackspace ? "Backspace" : key === "." ? "Decimal point" : key}
-            className="flex h-13 touch-manipulation items-center justify-center rounded-2xl bg-[#F5F5F7] text-xl font-semibold text-neutral-950 transition active:scale-95 active:bg-neutral-200"
+            aria-label={
+              isBackspace ? "Backspace" : key === "." ? "Decimal point" : key
+            }
+            className="flex h-14 touch-manipulation items-center justify-center rounded-2xl text-[24px] font-normal text-neutral-600 transition active:scale-95 active:bg-neutral-200/60"
           >
-            {isBackspace ? <Delete className="h-5 w-5" /> : key}
+            {isBackspace ? (
+              <Delete className="h-5 w-5 text-neutral-500" strokeWidth={1.6} />
+            ) : (
+              key
+            )}
           </button>
         );
       })}

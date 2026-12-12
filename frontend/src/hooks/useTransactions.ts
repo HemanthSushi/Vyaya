@@ -201,18 +201,21 @@ export function useCreateTransaction() {
 
       let nextWeeklySpent = Number(previous.weekly_spent) || 0;
       let nextWeeklySec = Number(previous.weekly_spent_secondary) || 0;
-      if (
-        optimistic.type === "expense" &&
-        isInCurrentLocalWeek(optimistic.transacted_at)
-      ) {
-        nextWeeklySpent += Number(optimistic.display_amount) || 0;
-        nextWeeklySec += Number(optimistic.display_secondary_amount) || 0;
+      let nextWeeklyIncome = Number(previous.weekly_income) || 0;
+      if (isInCurrentLocalWeek(optimistic.transacted_at)) {
+        if (optimistic.type === "expense") {
+          nextWeeklySpent += Number(optimistic.display_amount) || 0;
+          nextWeeklySec += Number(optimistic.display_secondary_amount) || 0;
+        } else {
+          nextWeeklyIncome += Number(optimistic.display_amount) || 0;
+        }
       }
 
       qc.setQueryData<TransactionFeedResponse>(feedKey, {
         ...previous,
         weekly_spent: nextWeeklySpent.toFixed(2),
         weekly_spent_secondary: nextWeeklySec.toFixed(2),
+        weekly_income: nextWeeklyIncome.toFixed(2),
         total_count: previous.total_count + 1,
         days: nextDays,
       });
@@ -272,19 +275,22 @@ export function useUpdateTransaction() {
 
       let nextWeeklySpent = Number(previous.weekly_spent) || 0;
       let nextWeeklySec = Number(previous.weekly_spent_secondary) || 0;
-      if (
-        existingTx.type === "expense" &&
-        isInCurrentLocalWeek(existingTx.transacted_at)
-      ) {
-        nextWeeklySpent -= Number(existingTx.display_amount) || 0;
-        nextWeeklySec -= Number(existingTx.display_secondary_amount) || 0;
+      let nextWeeklyIncome = Number(previous.weekly_income) || 0;
+      if (isInCurrentLocalWeek(existingTx.transacted_at)) {
+        if (existingTx.type === "expense") {
+          nextWeeklySpent -= Number(existingTx.display_amount) || 0;
+          nextWeeklySec -= Number(existingTx.display_secondary_amount) || 0;
+        } else {
+          nextWeeklyIncome -= Number(existingTx.display_amount) || 0;
+        }
       }
-      if (
-        updatedTx.type === "expense" &&
-        isInCurrentLocalWeek(updatedTx.transacted_at)
-      ) {
-        nextWeeklySpent += Number(updatedTx.display_amount) || 0;
-        nextWeeklySec += Number(updatedTx.display_secondary_amount) || 0;
+      if (isInCurrentLocalWeek(updatedTx.transacted_at)) {
+        if (updatedTx.type === "expense") {
+          nextWeeklySpent += Number(updatedTx.display_amount) || 0;
+          nextWeeklySec += Number(updatedTx.display_secondary_amount) || 0;
+        } else {
+          nextWeeklyIncome += Number(updatedTx.display_amount) || 0;
+        }
       }
 
       const strippedDays = previous.days
@@ -320,6 +326,7 @@ export function useUpdateTransaction() {
         ...previous,
         weekly_spent: Math.max(0, nextWeeklySpent).toFixed(2),
         weekly_spent_secondary: Math.max(0, nextWeeklySec).toFixed(2),
+        weekly_income: Math.max(0, nextWeeklyIncome).toFixed(2),
         days: strippedDays.map(recomputeDayTotals),
       });
 
@@ -356,13 +363,14 @@ export function useDeleteTransaction() {
 
       let nextWeeklySpent = Number(previous.weekly_spent) || 0;
       let nextWeeklySec = Number(previous.weekly_spent_secondary) || 0;
-      if (
-        targetTx &&
-        targetTx.type === "expense" &&
-        isInCurrentLocalWeek(targetTx.transacted_at)
-      ) {
-        nextWeeklySpent -= Number(targetTx.display_amount) || 0;
-        nextWeeklySec -= Number(targetTx.display_secondary_amount) || 0;
+      let nextWeeklyIncome = Number(previous.weekly_income) || 0;
+      if (targetTx && isInCurrentLocalWeek(targetTx.transacted_at)) {
+        if (targetTx.type === "expense") {
+          nextWeeklySpent -= Number(targetTx.display_amount) || 0;
+          nextWeeklySec -= Number(targetTx.display_secondary_amount) || 0;
+        } else {
+          nextWeeklyIncome -= Number(targetTx.display_amount) || 0;
+        }
       }
 
       const nextDays = previous.days
@@ -377,6 +385,7 @@ export function useDeleteTransaction() {
         ...previous,
         weekly_spent: Math.max(0, nextWeeklySpent).toFixed(2),
         weekly_spent_secondary: Math.max(0, nextWeeklySec).toFixed(2),
+        weekly_income: Math.max(0, nextWeeklyIncome).toFixed(2),
         total_count: Math.max(0, previous.total_count - 1),
         days: nextDays,
       });
