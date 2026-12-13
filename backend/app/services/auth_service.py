@@ -36,9 +36,13 @@ def _refresh_key(jti: str) -> str:
     return f"vyaya:refresh:{jti}"
 
 
-async def _issue_token_pair(redis: aioredis.Redis, user_id: uuid.UUID) -> TokenPair:
-    access_token, _ = create_access_token(user_id)
-    refresh_token, refresh_jti = create_refresh_token(user_id)
+async def _issue_token_pair(
+    redis: aioredis.Redis,
+    user_id: uuid.UUID,
+    token_version: int = 1,
+) -> TokenPair:
+    access_token, _ = create_access_token(user_id, token_version=token_version)
+    refresh_token, refresh_jti = create_refresh_token(user_id, token_version=token_version)
     await redis.set(
         _refresh_key(refresh_jti),
         str(user_id),
@@ -159,7 +163,7 @@ async def verify_signup_otp(
     await db.commit()
     await db.refresh(user)
 
-    tokens = await _issue_token_pair(redis, user.id)
+    tokens = await _issue_token_pair(redis, user.id, user.token_version)
     return user, tokens
 
 
@@ -248,7 +252,7 @@ async def authenticate_user(
     user.last_login_at = now
     user.updated_at = now
     await db.commit()
-    tokens = await _issue_token_pair(redis, user.id)
+    tokens = await _issue_token_pair(redis, user.id, user.token_version)
     return user, tokens
 
 
@@ -278,7 +282,13 @@ async def rotate_refresh_session(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token subject.") from exc
 
     user = await db.get(User, user_uuid)
-    if user is None or not user.is_verified:
+    token_version = payload.get("ver")
+    if (
+        user is None
+        or not user.is_verified
+        or not isinstance(token_version, int)
+        or token_version != user.token_version
+    ):
         await redis.delete(_refresh_key(jti))
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User session invalid.")
 
@@ -287,7 +297,7 @@ async def rotate_refresh_session(
     user.last_login_at = now
     user.updated_at = now
     await db.commit()
-    tokens = await _issue_token_pair(redis, user.id)
+    tokens = await _issue_token_pair(redis, user.id, user.token_version)
     return user, tokens
 
 
@@ -342,9 +352,12 @@ async def reset_password_with_otp(
     await verify_user_otp(redis=redis, user_id=user.id, otp=otp, purpose="reset")
 
     user.password_hash = hash_password(new_password)
-    user.last_login_at = datetime.now(UTC)
+    user.token_version = (user.token_version or 1) + 1
+    now = datetime.now(UTC)
+    user.last_login_at = now
+    user.updated_at = now
     await db.commit()
     await db.refresh(user)
 
-    tokens = await _issue_token_pair(redis, user.id)
+    tokens = await _issue_token_pair(redis, user.id, user.token_version)
     return user, tokens

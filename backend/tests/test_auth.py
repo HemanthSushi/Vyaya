@@ -74,10 +74,12 @@ def test_otp_hmac_and_jwt_roundtrip() -> None:
     assert verify_otp_hash(user_id, otp, digest) is True
     assert verify_otp_hash(user_id, "000000", digest) is False
 
-    access, _ = create_access_token(user_id)
-    refresh, _ = create_refresh_token(user_id)
+    access, _ = create_access_token(user_id, token_version=3)
+    refresh, _ = create_refresh_token(user_id, token_version=3)
     assert decode_token(access, "access")["sub"] == str(user_id)
+    assert decode_token(access, "access")["ver"] == 3
     assert decode_token(refresh, "refresh")["sub"] == str(user_id)
+    assert decode_token(refresh, "refresh")["ver"] == 3
 
 
 def test_parse_brevo_sender() -> None:

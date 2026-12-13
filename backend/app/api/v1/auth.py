@@ -34,7 +34,7 @@ from app.services.auth_service import (
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-def _set_auth_cookies(response: Response, tokens: TokenPair) -> None:
+def set_auth_cookies(response: Response, tokens: TokenPair) -> None:
     common_kwargs = {
         "httponly": True,
         "secure": settings.cookie_secure,
@@ -109,7 +109,7 @@ async def verify_otp(
         email=payload.email,
         otp=payload.otp,
     )
-    _set_auth_cookies(response, tokens)
+    set_auth_cookies(response, tokens)
     prime_user_cache(user)
     return AuthResponse(
         message="Email verified successfully.",
@@ -145,7 +145,7 @@ async def signin(
         payload=payload,
         client_ip=_client_ip(request),
     )
-    _set_auth_cookies(response, tokens)
+    set_auth_cookies(response, tokens)
     prime_user_cache(user)
     return AuthResponse(
         message="Signed in successfully.",
@@ -167,7 +167,7 @@ async def refresh(
         redis=redis,
         refresh_token=refresh_token,
     )
-    _set_auth_cookies(response, tokens)
+    set_auth_cookies(response, tokens)
     prime_user_cache(user)
     return AuthResponse(
         message="Session refreshed.",
@@ -222,7 +222,7 @@ async def reset_password(
         otp=payload.otp,
         new_password=payload.new_password,
     )
-    _set_auth_cookies(response, tokens)
+    set_auth_cookies(response, tokens)
     prime_user_cache(user)
     return AuthResponse(
         message="Password updated successfully.",

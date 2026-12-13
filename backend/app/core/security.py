@@ -64,6 +64,7 @@ def create_token(
     user_id: uuid.UUID | str,
     token_type: Literal["access", "refresh"],
     expires_delta: timedelta,
+    token_version: int = 1,
 ) -> tuple[str, str]:
     """Create a signed JWT and return (encoded_jwt, jti)."""
     now = datetime.now(UTC)
@@ -72,6 +73,7 @@ def create_token(
         "sub": str(user_id),
         "type": token_type,
         "jti": jti,
+        "ver": int(token_version),
         "iat": now,
         "exp": now + expires_delta,
     }
@@ -79,21 +81,29 @@ def create_token(
     return encoded, jti
 
 
-def create_access_token(user_id: uuid.UUID | str) -> tuple[str, str]:
+def create_access_token(
+    user_id: uuid.UUID | str,
+    token_version: int = 1,
+) -> tuple[str, str]:
     """Create a short-lived JWT access token."""
     return create_token(
         user_id=user_id,
         token_type="access",
         expires_delta=timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+        token_version=token_version,
     )
 
 
-def create_refresh_token(user_id: uuid.UUID | str) -> tuple[str, str]:
+def create_refresh_token(
+    user_id: uuid.UUID | str,
+    token_version: int = 1,
+) -> tuple[str, str]:
     """Create a longer-lived JWT refresh token."""
     return create_token(
         user_id=user_id,
         token_type="refresh",
         expires_delta=timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        token_version=token_version,
     )
 
 

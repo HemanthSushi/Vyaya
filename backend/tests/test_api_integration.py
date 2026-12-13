@@ -226,7 +226,9 @@ async def test_refresh_rotation_reuse_cors_and_session_invalidation_on_password_
     # Rotate refresh token
     r_ref = await client.post("/api/v1/auth/refresh")
     assert r_ref.status_code == 200
+    old_access = client.cookies.get(settings.ACCESS_COOKIE_NAME)
     new_refresh = client.cookies.get(settings.REFRESH_COOKIE_NAME)
+    assert old_access
     assert new_refresh and new_refresh != old_refresh
 
     # Reusing the old refresh token must fail
@@ -236,7 +238,7 @@ async def test_refresh_rotation_reuse_cors_and_session_invalidation_on_password_
     )
     assert reuse.status_code == 401
 
-    # Risk 7: Password change via OTP — verify whether existing refresh session survives
+    # Risk 7 (H-1): Password change via OTP — old access AND refresh tokens must fail (401)
     caplog.clear()
     with caplog.at_level(logging.INFO, logger="app.services.otp_service"):
         otp_req = await client.post("/api/v1/users/me/password/send-otp")
@@ -253,7 +255,16 @@ async def test_refresh_rotation_reuse_cors_and_session_invalidation_on_password_
     )
     assert chg.status_code == 200
 
-    # Security expectation: old refresh token from prior session SHOULD be invalidated after password change
+    # Caller's fresh session remains valid
+    assert (await client.get("/api/v1/auth/me")).status_code == 200
+
+    # Prior access token & prior refresh token must fail
+    prior_access_res = await client.get(
+        "/api/v1/auth/me",
+        cookies={settings.ACCESS_COOKIE_NAME: old_access},
+    )
+    assert prior_access_res.status_code == 401
+
     prior_session_refresh = await client.post(
         "/api/v1/auth/refresh",
         cookies={settings.REFRESH_COOKIE_NAME: new_refresh},
@@ -261,6 +272,38 @@ async def test_refresh_rotation_reuse_cors_and_session_invalidation_on_password_
     assert prior_session_refresh.status_code == 401, (
         "Risk 7 bug: old refresh session survived password change!"
     )
+
+    # Forgot-password -> reset-password must also invalidate prior access + refresh tokens via token_version
+    v2_access = client.cookies.get(settings.ACCESS_COOKIE_NAME)
+    v2_refresh = client.cookies.get(settings.REFRESH_COOKIE_NAME)
+    assert v2_access and v2_refresh
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="app.services.otp_service"):
+        fp = await client.post("/api/v1/auth/forgot-password", json={"email": "session@example.com"})
+        assert fp.status_code == 200
+    reset_otp = re.findall(r"OTP for .*?: (\d{6})", caplog.text)[-1]
+    rp = await client.post(
+        "/api/v1/auth/reset-password",
+        json={
+            "email": "session@example.com",
+            "otp": reset_otp,
+            "new_password": "ResetStrongPass#2026",
+        },
+    )
+    assert rp.status_code == 200
+    assert (
+        await client.get(
+            "/api/v1/auth/me",
+            cookies={settings.ACCESS_COOKIE_NAME: v2_access},
+        )
+    ).status_code == 401
+    assert (
+        await client.post(
+            "/api/v1/auth/refresh",
+            cookies={settings.REFRESH_COOKIE_NAME: v2_refresh},
+        )
+    ).status_code == 401
 
 
 @pytest.mark.asyncio

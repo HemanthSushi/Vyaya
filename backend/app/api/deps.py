@@ -39,6 +39,7 @@ def _snapshot_user(user: User) -> dict[str, object]:
         "primary_currency": user.primary_currency,
         "secondary_currency": user.secondary_currency,
         "last_login_at": user.last_login_at,
+        "token_version": user.token_version,
         "created_at": user.created_at,
         "updated_at": user.updated_at,
     }
@@ -94,5 +95,13 @@ async def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is not verified.",
+        )
+
+    token_version = payload.get("ver")
+    expected_version = user.token_version if user.token_version is not None else 1
+    if not isinstance(token_version, int) or token_version != expected_version:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session is no longer valid. Please sign in again.",
         )
     return user
