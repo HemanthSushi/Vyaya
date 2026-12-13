@@ -20,6 +20,7 @@ export function useUpdateProfile() {
     onSuccess: (updatedUser) => {
       writeUserHint(updatedUser);
       qc.setQueryData(AUTH_USER_QUERY_KEY, updatedUser);
+      void qc.invalidateQueries({ queryKey: ACCOUNTS_QUERY_KEY });
       void qc.invalidateQueries({ queryKey: TRANSACTIONS_KEY_PREFIX });
       void qc.invalidateQueries({ queryKey: ["analytics"] });
     },

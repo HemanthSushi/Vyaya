@@ -1,13 +1,15 @@
 import uuid
 from decimal import Decimal
 
+import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import asc, case, desc, func, select, update
+from sqlalchemy import asc, desc, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.core.redis import get_redis
 from app.models.account import Account
 from app.models.enums import TransactionType
 from app.models.transaction import Transaction
@@ -17,31 +19,50 @@ from app.schemas.account import (
     AccountResponse,
     AccountUpdateRequest,
 )
-from app.services.currency_service import quantize_amount
+from app.services.currency_service import get_exchange_rate, quantize_amount
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
 
 
-def _amount_in_primary(
+async def _rate_cached(
+    db: AsyncSession,
+    redis: aioredis.Redis,
+    src: str,
+    dst: str,
+    rate_cache: dict[tuple[str, str], Decimal],
+) -> Decimal:
+    pair = (src, dst)
+    if pair not in rate_cache:
+        rate_cache[pair] = (await get_exchange_rate(db, redis, src, dst)).rate
+    return rate_cache[pair]
+
+
+async def _amount_in_primary(
+    db: AsyncSession,
+    redis: aioredis.Redis,
     base_amount: Decimal,
     base_currency: str,
     converted_amount: Decimal,
     secondary_currency: str,
     primary_currency: str,
+    rate_cache: dict[tuple[str, str], Decimal],
 ) -> Decimal:
     if base_currency == primary_currency:
-        return Decimal(base_amount)
+        return quantize_amount(Decimal(base_amount), 2)
     if secondary_currency == primary_currency:
-        return Decimal(converted_amount)
-    return Decimal(base_amount)
+        return quantize_amount(Decimal(converted_amount), 2)
+    rate = await _rate_cached(db, redis, base_currency, primary_currency, rate_cache)
+    return quantize_amount(Decimal(base_amount) * rate, 2)
 
 
 async def _account_deltas(
     db: AsyncSession,
+    redis: aioredis.Redis,
     user: User,
+    rate_cache: dict[tuple[str, str], Decimal],
     account_id: uuid.UUID | None = None,
 ) -> dict[uuid.UUID, Decimal]:
-    """Compute net (income - expense) per account via SQL aggregation."""
+    """Compute net (income - expense) per account in user.primary_currency."""
     filters = [
         Transaction.user_id == user.id,
         Transaction.account_id.is_not(None),
@@ -71,24 +92,46 @@ async def _account_deltas(
     for acc_id, tx_type, base_curr, sec_curr, sum_base, sum_conv in rows:
         if acc_id is None:
             continue
-        amt = _amount_in_primary(
-            sum_base, base_curr, sum_conv, sec_curr, user.primary_currency
+        amt = await _amount_in_primary(
+            db,
+            redis,
+            sum_base,
+            base_curr,
+            sum_conv,
+            sec_curr,
+            user.primary_currency,
+            rate_cache,
         )
         signed = amt if tx_type == TransactionType.INCOME else -amt
         deltas[acc_id] = deltas.get(acc_id, Decimal("0.00")) + signed
     return deltas
 
 
-def _to_account_response(
-    account: Account, delta: Decimal = Decimal("0.00")
+async def _to_account_response(
+    db: AsyncSession,
+    redis: aioredis.Redis,
+    account: Account,
+    user: User,
+    delta: Decimal,
+    rate_cache: dict[tuple[str, str], Decimal],
 ) -> AccountResponse:
-    current = quantize_amount(Decimal(account.initial_balance) + delta, 2)
+    initial_native = quantize_amount(Decimal(account.initial_balance), 2)
+    if account.currency == user.primary_currency:
+        initial_primary = initial_native
+    else:
+        rate = await _rate_cached(
+            db, redis, account.currency, user.primary_currency, rate_cache
+        )
+        initial_primary = quantize_amount(initial_native * rate, 2)
+    current = quantize_amount(initial_primary + delta, 2)
     return AccountResponse(
         id=account.id,
         name=account.name,
         type=account.type,
         icon=account.icon,
-        initial_balance=quantize_amount(Decimal(account.initial_balance), 2),
+        currency=account.currency,
+        initial_balance=initial_native,
+        initial_balance_primary=initial_primary,
         current_balance=current,
         is_default=account.is_default,
         created_at=account.created_at,
@@ -98,44 +141,31 @@ def _to_account_response(
 @router.get("", response_model=list[AccountResponse])
 async def list_accounts(
     db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
     current_user: User = Depends(get_current_user),
 ) -> list[AccountResponse]:
-    """List active (non-archived) payment accounts with live computed balances in one query."""
-    primary = current_user.primary_currency
-    resolved_amt = case(
-        (Transaction.base_currency == primary, Transaction.base_amount),
-        (Transaction.secondary_currency == primary, Transaction.converted_amount),
-        else_=Transaction.base_amount,
+    """List active (non-archived) payment accounts with live computed balances in primary currency."""
+    accounts = list(
+        (
+            await db.scalars(
+                select(Account)
+                .where(Account.user_id == current_user.id, Account.is_archived.is_(False))
+                .order_by(desc(Account.is_default), asc(Account.created_at))
+            )
+        ).all()
     )
-    signed_amt = case(
-        (Transaction.type == TransactionType.INCOME, resolved_amt),
-        else_=-resolved_amt,
-    )
-    delta_subq = (
-        select(
-            Transaction.account_id.label("acc_id"),
-            func.coalesce(func.sum(signed_amt), Decimal("0.00")).label("delta"),
-        )
-        .where(
-            Transaction.user_id == current_user.id,
-            Transaction.account_id.is_not(None),
-        )
-        .group_by(Transaction.account_id)
-        .subquery()
-    )
-    stmt = (
-        select(
-            Account,
-            func.coalesce(delta_subq.c.delta, Decimal("0.00")).label("delta"),
-        )
-        .outerjoin(delta_subq, Account.id == delta_subq.c.acc_id)
-        .where(Account.user_id == current_user.id, Account.is_archived.is_(False))
-        .order_by(desc(Account.is_default), asc(Account.created_at))
-    )
-    rows = (await db.execute(stmt)).all()
+    rate_cache: dict[tuple[str, str], Decimal] = {}
+    deltas = await _account_deltas(db, redis, current_user, rate_cache)
     return [
-        _to_account_response(acc, Decimal(delta))
-        for acc, delta in rows
+        await _to_account_response(
+            db,
+            redis,
+            acc,
+            current_user,
+            deltas.get(acc.id, Decimal("0.00")),
+            rate_cache,
+        )
+        for acc in accounts
     ]
 
 
@@ -143,6 +173,7 @@ async def list_accounts(
 async def create_account(
     payload: AccountCreateRequest,
     db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
     current_user: User = Depends(get_current_user),
 ) -> AccountResponse:
     """Create a new payment account for the current user."""
@@ -158,6 +189,7 @@ async def create_account(
         name=payload.name,
         type=payload.type,
         icon=payload.icon,
+        currency=payload.currency or current_user.primary_currency,
         initial_balance=quantize_amount(payload.initial_balance, 2),
         is_default=payload.is_default,
     )
@@ -172,7 +204,9 @@ async def create_account(
         ) from exc
 
     await db.refresh(account)
-    return _to_account_response(account, Decimal("0.00"))
+    return await _to_account_response(
+        db, redis, account, current_user, Decimal("0.00"), {}
+    )
 
 
 @router.patch("/{account_id}", response_model=AccountResponse)
@@ -180,9 +214,10 @@ async def update_account(
     account_id: uuid.UUID,
     payload: AccountUpdateRequest,
     db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
     current_user: User = Depends(get_current_user),
 ) -> AccountResponse:
-    """Update an active account's details, initial balance, or default flag."""
+    """Update an active account's details, currency, initial balance, or default flag."""
     account = await db.scalar(
         select(Account).where(
             Account.id == account_id,
@@ -210,6 +245,8 @@ async def update_account(
         account.type = payload.type
     if payload.icon is not None:
         account.icon = payload.icon
+    if payload.currency is not None:
+        account.currency = payload.currency
     if payload.initial_balance is not None:
         account.initial_balance = quantize_amount(payload.initial_balance, 2)
     if payload.is_default is not None:
@@ -225,8 +262,18 @@ async def update_account(
         ) from exc
 
     await db.refresh(account)
-    deltas = await _account_deltas(db, current_user, account_id=account.id)
-    return _to_account_response(account, deltas.get(account.id, Decimal("0.00")))
+    rate_cache: dict[tuple[str, str], Decimal] = {}
+    deltas = await _account_deltas(
+        db, redis, current_user, rate_cache, account_id=account.id
+    )
+    return await _to_account_response(
+        db,
+        redis,
+        account,
+        current_user,
+        deltas.get(account.id, Decimal("0.00")),
+        rate_cache,
+    )
 
 
 @router.delete("/{account_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import base64
 import logging
 import re
 import uuid
+import zlib
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -435,18 +437,19 @@ async def test_currency_change_mixed_currency_risk1(
     await redis.set(f"vyaya:rate:EUR:USD:{today_iso}", f'{{"rate": "1.10000000", "rate_date": "{today_iso}"}}', ex=3600)
     await redis.set("vyaya:currencies:supported", '{"INR": "Indian Rupee", "USD": "US Dollar", "EUR": "Euro"}', ex=3600)
 
-    # Create 1 account (initial 100 EUR after switch, or 0) + 1 INR transaction (1000 INR) directly in DB
+    # Create 1 INR account (initial 10000 INR) + 1 INR transaction (1000 INR) directly in DB
     async with AsyncSessionLocal() as db:
         acc = Account(
             user_id=user_id,
             name="Main Bank",
             type=AccountType.BANK,
             icon="🏦",
-            initial_balance=Decimal("0.00"),
+            currency="INR",
+            initial_balance=Decimal("10000.00"),
         )
         db.add(acc)
         await db.flush()
-        cat = await db.scalar(select_stmt := text("SELECT id FROM categories WHERE user_id = :u AND type = 'expense' LIMIT 1"), {"u": user_id})
+        cat = await db.scalar(text("SELECT id FROM categories WHERE user_id = :u AND type = 'expense' LIMIT 1"), {"u": user_id})
         db.add(
             Transaction(
                 user_id=user_id,
@@ -468,12 +471,54 @@ async def test_currency_change_mixed_currency_risk1(
     patch_res = await client.patch("/api/v1/users/me", json={"primary_currency": "EUR", "secondary_currency": "USD"})
     assert patch_res.status_code == 200
 
-    # Risk 1: /accounts should NOT treat 1000 INR as -1000.00 EUR!
+    # C-2: /accounts converts both initial_balance (10000 INR -> 110.00 EUR) and 1000 INR tx (-11.00 EUR) => 99.00 EUR
     accs = (await client.get("/api/v1/accounts")).json()
+    assert accs[0]["currency"] == "INR"
+    assert Decimal(str(accs[0]["initial_balance"])) == Decimal("10000.00")
+    assert Decimal(str(accs[0]["initial_balance_primary"])) == Decimal("110.00")
     current_bal = Decimal(str(accs[0]["current_balance"]))
-    assert current_bal > Decimal("-20.00"), (
-        f"Risk 1 bug: /accounts treated 1000 INR as {current_bal} EUR (1:1 without conversion)!"
+    assert current_bal == Decimal("99.00"), (
+        f"C-2 bug: /accounts returned {current_bal} EUR instead of 99.00 EUR"
     )
+
+    # C-2: transactions, analytics, and PDF agree on EUR 11.00 spent while stored snapshots stay immutable
+    tx_feed = (await client.get("/api/v1/transactions?tz=UTC")).json()
+    assert Decimal(str(tx_feed["weekly_spent"])) == Decimal("11.00")
+    tx_item = tx_feed["days"][0]["transactions"][0]
+    assert Decimal(str(tx_item["display_amount"])) == Decimal("11.00")
+    assert tx_item["display_currency"] == "EUR"
+    assert Decimal(str(tx_item["base_amount"])) == Decimal("1000.00")
+    assert tx_item["base_currency"] == "INR"
+    assert Decimal(str(tx_item["exchange_rate_used"])) == Decimal("0.01200000")
+
+    analytics = (await client.get("/api/v1/analytics?period=week&tx_type=expense&tz=UTC")).json()
+    assert Decimal(str(analytics["total_primary"])) == Decimal("11.00")
+
+    now_utc = datetime.now(UTC)
+    pdf_res = await client.get(
+        f"/api/v1/analytics/export-pdf?year={now_utc.year}&month={now_utc.month}&tz=UTC"
+    )
+    assert pdf_res.status_code == 200
+    assert pdf_res.headers["content-type"] == "application/pdf"
+    assert pdf_res.content.startswith(b"%PDF-")
+    extracted_chunks: list[str] = [pdf_res.content.decode("latin-1", errors="ignore")]
+    for stream_match in re.finditer(rb"stream\r?\n(.*?)endstream", pdf_res.content, re.S):
+        raw_stream = stream_match.group(1).strip()
+        try:
+            decoded = (
+                base64.a85decode(
+                    raw_stream if raw_stream.startswith(b"<~") else b"<~" + raw_stream,
+                    adobe=True,
+                )
+                if raw_stream.endswith(b"~>")
+                else raw_stream
+            )
+            extracted_chunks.append(zlib.decompress(decoded).decode("latin-1", errors="ignore"))
+        except (zlib.error, ValueError):
+            pass
+    pdf_text = "\n".join(extracted_chunks)
+    assert "EUR 11.00" in pdf_text
+    assert "USD 12.00" in pdf_text
 
 
 @pytest.mark.asyncio

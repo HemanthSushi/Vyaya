@@ -210,8 +210,7 @@ export function AccountsSheet({ open, onOpenChange }: AccountsSheetProps) {
                             {formatMoney(acc.current_balance, primaryCurrency)}
                           </p>
                           <p className="text-[10px] tabular-nums text-neutral-400 dark:text-zinc-500">
-                            Start{" "}
-                            {formatMoney(acc.initial_balance, primaryCurrency)}
+                            Start {formatMoney(acc.initial_balance, acc.currency)}
                           </p>
                         </div>
 

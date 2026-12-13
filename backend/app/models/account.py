@@ -46,6 +46,12 @@ class Account(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         default=AccountType.CARD,
     )
     icon: Mapped[str] = mapped_column(String(16), nullable=False, default="💳", server_default="💳")
+    currency: Mapped[str] = mapped_column(
+        String(3),
+        nullable=False,
+        default="INR",
+        server_default="INR",
+    )
     initial_balance: Mapped[Decimal] = mapped_column(
         Numeric(14, 2),
         nullable=False,

@@ -29,7 +29,7 @@ from app.core.timezone import resolve_timezone
 from app.models.enums import TransactionType
 from app.models.transaction import Transaction
 from app.models.user import User
-from app.services.currency_service import quantize_amount
+from app.services.currency_service import get_exchange_rate, quantize_amount
 from app.services.transaction_service import resolve_primary_secondary_amounts
 
 _LOGO_PATH = Path(__file__).resolve().parent.parent / "assets" / "vyaya-logo.png"
@@ -154,6 +154,8 @@ async def build_monthly_pdf_statement(
     ]
     income_row_indices: list[int] = []
 
+    sec_rate_cache: dict[tuple[str, str], Decimal] = {}
+
     for row in rows:
         p_amt, p_curr, s_amt, s_curr = await resolve_primary_secondary_amounts(
             db, redis, row, user
@@ -164,14 +166,26 @@ async def build_monthly_pdf_statement(
         if len(note_text) > 34:
             note_text = f"{note_text[:31]}..."
 
+        if s_curr == user.secondary_currency:
+            summary_sec_amt = s_amt
+        else:
+            pair = (user.primary_currency, user.secondary_currency)
+            if pair not in sec_rate_cache:
+                sec_rate_cache[pair] = (
+                    await get_exchange_rate(
+                        db, redis, user.primary_currency, user.secondary_currency
+                    )
+                ).rate
+            summary_sec_amt = quantize_amount(p_amt * sec_rate_cache[pair], 2)
+
         is_income = row.type == TransactionType.INCOME
         if is_income:
             total_income += p_amt
-            total_income_sec += s_amt
+            total_income_sec += summary_sec_amt
             income_count += 1
         else:
             total_spent += p_amt
-            total_spent_sec += s_amt
+            total_spent_sec += summary_sec_amt
             expense_count += 1
             prev_cnt, prev_sum = category_totals[cat_name]
             category_totals[cat_name] = (prev_cnt + 1, prev_sum + p_amt)

@@ -32,7 +32,9 @@ export interface Account {
   name: string;
   type: AccountType;
   icon: string;
+  currency: string;
   initial_balance: string;
+  initial_balance_primary?: string;
   current_balance: string;
   is_default: boolean;
   created_at: string;
