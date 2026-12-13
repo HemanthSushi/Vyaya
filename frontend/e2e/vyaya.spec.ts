@@ -129,7 +129,7 @@ test.describe("Vyaya E2E Flows, Mobile Viewports, Theme, Accessibility & Risk Ch
     expect(hintAfterLogout).toBeNull();
   });
 
-  test("Add Transaction keypad works and exposes live POST /transactions 500 bug", async ({
+  test("Add Transaction keypad persists expense via POST /transactions (C-1 regression)", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -157,7 +157,6 @@ test.describe("Vyaya E2E Flows, Mobile Viewports, Theme, Accessibility & Risk Ch
     await page.getByRole("button", { name: "Save" }).click();
 
     const postRes = await responsePromise;
-    // Expected 201, currently fails with 500 due to missing selectinload import!
     expect(postRes.status()).toBe(201);
   });
 });

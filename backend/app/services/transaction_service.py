@@ -338,10 +338,14 @@ async def create_transaction(
 
     refreshed = await db.scalar(
         select(Transaction)
-        .options(selectinload(Transaction.category), selectinload(Transaction.account))
+        .options(joinedload(Transaction.category), joinedload(Transaction.account))
         .where(Transaction.id == tx.id)
     )
-    assert refreshed is not None
+    if refreshed is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Created transaction could not be loaded.",
+        )
     return await _to_transaction_response(db, redis, refreshed, user)
 
 
@@ -355,7 +359,7 @@ async def update_transaction(
     """Update a transaction, preserving its rate snapshot unless amount/currencies change."""
     tx = await db.scalar(
         select(Transaction)
-        .options(selectinload(Transaction.category), selectinload(Transaction.account))
+        .options(joinedload(Transaction.category), joinedload(Transaction.account))
         .where(Transaction.id == transaction_id, Transaction.user_id == user.id)
     )
     if tx is None:
@@ -407,10 +411,14 @@ async def update_transaction(
     await db.commit()
     refreshed = await db.scalar(
         select(Transaction)
-        .options(selectinload(Transaction.category), selectinload(Transaction.account))
+        .options(joinedload(Transaction.category), joinedload(Transaction.account))
         .where(Transaction.id == tx.id)
     )
-    assert refreshed is not None
+    if refreshed is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Updated transaction could not be loaded.",
+        )
     return await _to_transaction_response(db, redis, refreshed, user)
 
 
