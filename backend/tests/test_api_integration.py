@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
+import os
 import re
+import subprocess
+import sys
+import time
 import uuid
 import zlib
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -14,7 +20,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import text
 
-from app.api.deps import _user_cache, invalidate_user_cache
+from app.api.deps import invalidate_user_cache
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, engine
 from app.core.redis import close_redis_client, get_redis_client
@@ -32,7 +38,6 @@ from app.services.pdf_service import build_monthly_pdf_statement
 @pytest_asyncio.fixture
 async def client_env():
     """Provide an ASGI client backed by disposable Postgres + Redis, cleanly reset per test."""
-    _user_cache.clear()
     redis = get_redis_client()
     await redis.flushdb()
     async with AsyncSessionLocal() as db:
@@ -52,7 +57,6 @@ async def client_env():
     ) as client:
         yield client, redis
 
-    _user_cache.clear()
     await close_redis_client()
     await engine.dispose()
 
@@ -418,45 +422,184 @@ async def test_cross_user_idor_and_multiworker_cache_bug(
     idor_del_cat = await client.delete(f"/api/v1/categories/{cat_a['id']}")
     assert idor_del_cat.status_code == 404
 
-    # Risk 8: Simulate second worker with stale in-process _user_cache after User A deletes account
-    # Worker 1 cached User A; User A gets deleted from DB by Worker 2 (without invalidating Worker 1)
-    async with AsyncSessionLocal() as db:
-        await db.execute(text("DELETE FROM categories WHERE user_id = :u"), {"u": uuid.UUID(user_a["id"])})
-        await db.execute(text("DELETE FROM accounts WHERE user_id = :u"), {"u": uuid.UUID(user_a["id"])})
-        await db.execute(text("DELETE FROM users WHERE id = :u"), {"u": uuid.UUID(user_a["id"])})
-        await db.commit()
+    # Risk 8 / H-2: Two independent FastAPI app instances sharing Redis cache
+    # Sign User B in on Worker 1, warm cache on Worker 2, then delete User B on Worker 2 and confirm Worker 1 rejects immediately.
+    app_worker2 = create_app()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_worker2),
+        base_url="http://localhost:5173",
+    ) as worker2:
+        token_b = client.cookies.get(settings.ACCESS_COOKIE_NAME)
+        assert token_b
+        assert (
+            await worker2.get(
+                "/api/v1/auth/me",
+                headers={"Authorization": f"Bearer {token_b}"},
+            )
+        ).status_code == 200
 
-    # Log in as User A again with stale cache entry populated before deletion
-    # Populate cache explicitly as Worker 1 would have had
-    await client.post("/api/v1/auth/logout")
-    from app.core.security import create_access_token
+        del_b = await worker2.post(
+            "/api/v1/users/me/delete",
+            headers={"Authorization": f"Bearer {token_b}"},
+            json={"current_password": "StrongPass#2026"},
+        )
+        assert del_b.status_code == 200
 
-    token_a, _ = create_access_token(user_a["id"])
-    # Simulate Worker 1 still holding cached User A snapshot
-    _user_cache[uuid.UUID(user_a["id"])] = (
-        9999999999.0,
-        {
-            "id": uuid.UUID(user_a["id"]),
-            "username": "user_a",
-            "fullname": "Test User",
-            "email": "user_a@example.com",
-            "mobile_number": "+919777777701",
-            "password_hash": "x",
-            "is_verified": True,
-            "primary_currency": "INR",
-            "secondary_currency": "USD",
-            "last_login_at": None,
-            "created_at": datetime.now(UTC),
-            "updated_at": datetime.now(UTC),
-        },
-    )
     stale_me = await client.get(
         "/api/v1/auth/me",
-        headers={"Authorization": f"Bearer {token_a}"},
+        headers={"Authorization": f"Bearer {token_b}"},
     )
     assert stale_me.status_code == 401, (
-        "Risk 8 bug: deleted user still returns 200 from 30s in-process cache in another worker!"
+        "Risk 8 / H-2 bug: deleted user still returns 200 from stale worker cache!"
     )
+
+
+@pytest.mark.asyncio
+async def test_two_real_uvicorn_workers_cache_and_token_version(
+    client_env, tmp_path: Path
+) -> None:
+    """Spawn two real uvicorn backend OS processes and verify H-1/H-2 across workers."""
+    _, _ = client_env
+    backend_dir = str(Path(__file__).resolve().parents[1])
+    worker_env = os.environ.copy()
+    worker_env["PYTHONUNBUFFERED"] = "1"
+
+    w1_log = tmp_path / "worker1.log"
+    w2_log = tmp_path / "worker2.log"
+    w1_fh = w1_log.open("w", encoding="utf-8")
+    w2_fh = w2_log.open("w", encoding="utf-8")
+
+    p1 = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import logging, uvicorn; logging.basicConfig(level=logging.INFO, force=True); uvicorn.run('app.main:app', host='127.0.0.1', port=18011)",
+        ],
+        cwd=backend_dir,
+        env=worker_env,
+        stdout=w1_fh,
+        stderr=subprocess.STDOUT,
+    )
+    p2 = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import logging, uvicorn; logging.basicConfig(level=logging.INFO, force=True); uvicorn.run('app.main:app', host='127.0.0.1', port=18012)",
+        ],
+        cwd=backend_dir,
+        env=worker_env,
+        stdout=w2_fh,
+        stderr=subprocess.STDOUT,
+    )
+
+    try:
+        async with (
+            httpx.AsyncClient(base_url="http://127.0.0.1:18011") as w1,
+            httpx.AsyncClient(base_url="http://127.0.0.1:18012") as w2,
+        ):
+            deadline = time.monotonic() + 20.0
+            ready = False
+            while time.monotonic() < deadline:
+                try:
+                    r1 = await w1.get("/health")
+                    r2 = await w2.get("/health")
+                    if r1.status_code == 200 and r2.status_code == 200:
+                        ready = True
+                        break
+                except httpx.HTTPError:
+                    pass
+                await asyncio.sleep(0.25)
+            assert ready, f"Workers failed to start:\nW1:\n{w1_log.read_text()}\nW2:\n{w2_log.read_text()}"
+
+            # 1. Signup + verify on Worker 1
+            su = await w1.post(
+                "/api/v1/auth/signup",
+                json={
+                    "username": "mw_user",
+                    "fullname": "Multi Worker",
+                    "email": "mw@example.com",
+                    "mobile_number": "+919666666601",
+                    "password": "StrongPass#2026",
+                },
+            )
+            assert su.status_code == 201, su.text
+            await asyncio.sleep(0.2)
+            signup_otp = re.findall(r"OTP for mw@example\.com .*?: (\d{6})", w1_log.read_text())[-1]
+            vo = await w1.post(
+                "/api/v1/auth/verify-otp",
+                json={"email": "mw@example.com", "otp": signup_otp},
+            )
+            assert vo.status_code == 200, vo.text
+            v1_access = w1.cookies.get(settings.ACCESS_COOKIE_NAME)
+            v1_refresh = w1.cookies.get(settings.REFRESH_COOKIE_NAME)
+            assert v1_access and v1_refresh
+
+            # 2. Warm auth cache on BOTH Worker 1 and Worker 2
+            assert (
+                await w1.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {v1_access}"})
+            ).status_code == 200
+            assert (
+                await w2.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {v1_access}"})
+            ).status_code == 200
+
+            # 3. Change password on Worker 2 -> bumps token_version 1 -> 2 and updates Redis cache
+            otp_req = await w2.post(
+                "/api/v1/users/me/password/send-otp",
+                headers={"Authorization": f"Bearer {v1_access}"},
+            )
+            assert otp_req.status_code == 200, otp_req.text
+            await asyncio.sleep(0.2)
+            pwd_otp = re.findall(r"OTP for mw@example\.com .*?: (\d{6})", w2_log.read_text())[-1]
+            chg = await w2.post(
+                "/api/v1/users/me/password",
+                headers={"Authorization": f"Bearer {v1_access}"},
+                json={
+                    "current_password": "StrongPass#2026",
+                    "new_password": "NewStrongPass#2026",
+                    "otp": pwd_otp,
+                },
+            )
+            assert chg.status_code == 200, chg.text
+            v2_access = w2.cookies.get(settings.ACCESS_COOKIE_NAME)
+            assert v2_access and v2_access != v1_access
+
+            # 4. Worker 1 MUST immediately reject v1_access AND v1_refresh with 401
+            assert (
+                await w1.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {v1_access}"})
+            ).status_code == 401
+            assert (
+                await w1.post(
+                    "/api/v1/auth/refresh",
+                    cookies={settings.REFRESH_COOKIE_NAME: v1_refresh},
+                )
+            ).status_code == 401
+
+            # 5. Worker 1 accepts v2_access (warming v2 in Worker 1), then Worker 2 deletes the user
+            w1.cookies.clear()
+            assert (
+                await w1.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {v2_access}"})
+            ).status_code == 200
+            deleted = await w2.post(
+                "/api/v1/users/me/delete",
+                headers={"Authorization": f"Bearer {v2_access}"},
+                json={"current_password": "NewStrongPass#2026"},
+            )
+            assert deleted.status_code == 200, deleted.text
+
+            # 6. Worker 1 MUST immediately reject v2_access after Worker 2 deletes the user
+            assert (
+                await w1.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {v2_access}"})
+            ).status_code == 401
+    finally:
+        for proc in (p1, p2):
+            proc.terminate()
+        for proc in (p1, p2):
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        w1_fh.close()
+        w2_fh.close()
 
 
 @pytest.mark.asyncio

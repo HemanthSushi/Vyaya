@@ -69,7 +69,7 @@ async def update_me(
 
     await db.commit()
     await db.refresh(db_user)
-    invalidate_user_cache(current_user.id)
+    await prime_user_cache(redis, db_user)
     return UserResponse.model_validate(db_user)
 
 
@@ -126,10 +126,9 @@ async def change_password(
     db_user.updated_at = datetime.now(UTC)
     await db.commit()
     await db.refresh(db_user)
-    invalidate_user_cache(current_user.id)
     tokens = await _issue_token_pair(redis, db_user.id, db_user.token_version)
     set_auth_cookies(response, tokens)
-    prime_user_cache(db_user)
+    await prime_user_cache(redis, db_user)
     return MessageResponse(message="Password updated successfully.")
 
 
@@ -169,6 +168,6 @@ async def delete_me(
     await db.execute(delete(User).where(User.id == current_user.id))
     await db.commit()
 
-    invalidate_user_cache(current_user.id)
+    await invalidate_user_cache(redis, current_user.id, deleted=True)
     clear_auth_cookies(response)
     return MessageResponse(message="Account deleted successfully.")

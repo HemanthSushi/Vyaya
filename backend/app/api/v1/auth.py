@@ -110,7 +110,7 @@ async def verify_otp(
         otp=payload.otp,
     )
     set_auth_cookies(response, tokens)
-    prime_user_cache(user)
+    await prime_user_cache(redis, user)
     return AuthResponse(
         message="Email verified successfully.",
         user=UserResponse.model_validate(user),
@@ -146,7 +146,7 @@ async def signin(
         client_ip=_client_ip(request),
     )
     set_auth_cookies(response, tokens)
-    prime_user_cache(user)
+    await prime_user_cache(redis, user)
     return AuthResponse(
         message="Signed in successfully.",
         user=UserResponse.model_validate(user),
@@ -168,7 +168,7 @@ async def refresh(
         refresh_token=refresh_token,
     )
     set_auth_cookies(response, tokens)
-    prime_user_cache(user)
+    await prime_user_cache(redis, user)
     return AuthResponse(
         message="Session refreshed.",
         user=UserResponse.model_validate(user),
@@ -223,7 +223,7 @@ async def reset_password(
         new_password=payload.new_password,
     )
     set_auth_cookies(response, tokens)
-    prime_user_cache(user)
+    await prime_user_cache(redis, user)
     return AuthResponse(
         message="Password updated successfully.",
         user=UserResponse.model_validate(user),
