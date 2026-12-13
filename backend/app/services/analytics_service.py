@@ -7,11 +7,11 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 import redis.asyncio as aioredis
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.core.timezone import resolve_timezone
+from app.models.category import Category
 from app.models.enums import TransactionType
 from app.models.transaction import Transaction
 from app.models.user import User
@@ -21,7 +21,6 @@ from app.schemas.analytics import (
     CategoryBreakdownItem,
 )
 from app.services.currency_service import get_exchange_rate, quantize_amount
-from app.services.transaction_service import resolve_primary_secondary_amounts
 
 _WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 _MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -166,17 +165,6 @@ def _period_windows(
     )
 
 
-def _bucket_key_for_dt(
-    dt: datetime,
-    zone: ZoneInfo,
-    period: Literal["week", "month", "year"],
-) -> str:
-    local_dt = dt.astimezone(zone)
-    if period == "year":
-        return f"{local_dt.year}-{local_dt.month:02d}"
-    return local_dt.date().isoformat()
-
-
 async def get_analytics_summary(
     db: AsyncSession,
     redis: aioredis.Redis,
@@ -186,7 +174,7 @@ async def get_analytics_summary(
     tz: str,
     offset: int = 0,
 ) -> AnalyticsResponse:
-    """Compute bar chart buckets, trend percentage, average line, and category breakdown."""
+    """Compute bar chart buckets, trend percentage, average line, and category breakdown in SQL."""
     zone = resolve_timezone(tz)
     (
         curr_start,
@@ -200,70 +188,158 @@ async def get_analytics_summary(
         active_month,
     ) = _period_windows(period, zone, offset=offset)
 
-    curr_stmt = (
-        select(Transaction)
-        .options(selectinload(Transaction.category))
+    curr_start_utc = curr_start.astimezone(UTC)
+    curr_end_utc = curr_end.astimezone(UTC)
+    prev_start_utc = prev_start.astimezone(UTC)
+    prev_end_utc = prev_compare_end.astimezone(UTC)
+
+    local_ts = func.timezone(zone.key, Transaction.transacted_at)
+    bucket_expr = (
+        func.to_char(local_ts, "YYYY-MM")
+        if period == "year"
+        else func.to_char(local_ts, "YYYY-MM-DD")
+    )
+
+    bucket_stmt = (
+        select(
+            bucket_expr.label("b_key"),
+            Transaction.base_currency,
+            Transaction.secondary_currency,
+            func.coalesce(func.sum(Transaction.base_amount), Decimal("0.00")),
+            func.coalesce(func.sum(Transaction.converted_amount), Decimal("0.00")),
+        )
         .where(
             Transaction.user_id == user.id,
             Transaction.type == tx_type,
-            Transaction.transacted_at >= curr_start.astimezone(UTC),
-            Transaction.transacted_at < curr_end.astimezone(UTC),
+            Transaction.transacted_at >= curr_start_utc,
+            Transaction.transacted_at < curr_end_utc,
+        )
+        .group_by(
+            bucket_expr,
+            Transaction.base_currency,
+            Transaction.secondary_currency,
         )
     )
-    prev_stmt = select(Transaction).where(
-        Transaction.user_id == user.id,
-        Transaction.type == tx_type,
-        Transaction.transacted_at >= prev_start.astimezone(UTC),
-        Transaction.transacted_at < prev_compare_end.astimezone(UTC),
+
+    category_stmt = (
+        select(
+            Category.id,
+            Category.name,
+            Category.emoji,
+            Transaction.base_currency,
+            Transaction.secondary_currency,
+            func.count(Transaction.id),
+            func.coalesce(func.sum(Transaction.base_amount), Decimal("0.00")),
+            func.coalesce(func.sum(Transaction.converted_amount), Decimal("0.00")),
+        )
+        .join(Category, Category.id == Transaction.category_id)
+        .where(
+            Transaction.user_id == user.id,
+            Transaction.type == tx_type,
+            Transaction.transacted_at >= curr_start_utc,
+            Transaction.transacted_at < curr_end_utc,
+        )
+        .group_by(
+            Category.id,
+            Category.name,
+            Category.emoji,
+            Transaction.base_currency,
+            Transaction.secondary_currency,
+        )
     )
 
-    curr_rows = list((await db.scalars(curr_stmt)).all())
-    prev_rows = list((await db.scalars(prev_stmt)).all())
+    prev_stmt = (
+        select(
+            Transaction.base_currency,
+            Transaction.secondary_currency,
+            func.coalesce(func.sum(Transaction.base_amount), Decimal("0.00")),
+            func.coalesce(func.sum(Transaction.converted_amount), Decimal("0.00")),
+        )
+        .where(
+            Transaction.user_id == user.id,
+            Transaction.type == tx_type,
+            Transaction.transacted_at >= prev_start_utc,
+            Transaction.transacted_at < prev_end_utc,
+        )
+        .group_by(
+            Transaction.base_currency,
+            Transaction.secondary_currency,
+        )
+    )
+
+    bucket_groups = (await db.execute(bucket_stmt)).all()
+    category_groups = (await db.execute(category_stmt)).all()
+    prev_groups = (await db.execute(prev_stmt)).all()
+
+    rate_cache: dict[tuple[str, str], Decimal] = {}
+
+    async def _rate(src: str, dst: str) -> Decimal:
+        pair = (src, dst)
+        if pair not in rate_cache:
+            rate_cache[pair] = (await get_exchange_rate(db, redis, src, dst)).rate
+        return rate_cache[pair]
+
+    async def _resolve_group_amounts(
+        base_curr: str,
+        sec_curr: str,
+        sum_base: Decimal,
+        sum_conv: Decimal,
+    ) -> tuple[Decimal, Decimal]:
+        base_val = Decimal(sum_base)
+        conv_val = Decimal(sum_conv)
+        if base_curr == user.primary_currency:
+            p_amt = quantize_amount(base_val, 2)
+            s_amt = quantize_amount(conv_val, 2)
+            s_curr = sec_curr
+        elif sec_curr == user.primary_currency:
+            p_amt = quantize_amount(conv_val, 2)
+            s_amt = quantize_amount(base_val, 2)
+            s_curr = base_curr
+        else:
+            p_amt = quantize_amount(base_val * await _rate(base_curr, user.primary_currency), 2)
+            s_amt = quantize_amount(conv_val, 2)
+            s_curr = sec_curr
+
+        if s_curr != user.secondary_currency:
+            s_amt = quantize_amount(
+                p_amt * await _rate(user.primary_currency, user.secondary_currency),
+                2,
+            )
+        return p_amt, s_amt
 
     bucket_primary: dict[str, Decimal] = {key: Decimal("0.00") for key in bucket_labels}
     bucket_secondary: dict[str, Decimal] = {key: Decimal("0.00") for key in bucket_labels}
-    category_acc: dict[uuid.UUID, dict[str, object]] = {}
+    for b_key, base_curr, sec_curr, sum_base, sum_conv in bucket_groups:
+        if b_key not in bucket_primary:
+            continue
+        p_amt, s_amt = await _resolve_group_amounts(base_curr, sec_curr, sum_base, sum_conv)
+        bucket_primary[b_key] += p_amt
+        bucket_secondary[b_key] += s_amt
 
+    category_acc: dict[uuid.UUID, dict[str, object]] = {}
     total_primary = Decimal("0.00")
     total_secondary = Decimal("0.00")
-    fallback_rate_cache: Decimal | None = None
-
-    for row in curr_rows:
-        p_amt, _, s_amt, s_curr = await resolve_primary_secondary_amounts(db, redis, row, user)
-        if s_curr != user.secondary_currency:
-            if fallback_rate_cache is None:
-                quote = await get_exchange_rate(
-                    db, redis, user.primary_currency, user.secondary_currency
-                )
-                fallback_rate_cache = quote.rate
-            s_amt = quantize_amount(p_amt * fallback_rate_cache, 2)
-
+    for cat_id, cat_name, cat_emoji, base_curr, sec_curr, cnt, sum_base, sum_conv in category_groups:
+        p_amt, s_amt = await _resolve_group_amounts(base_curr, sec_curr, sum_base, sum_conv)
         total_primary += p_amt
         total_secondary += s_amt
-
-        b_key = _bucket_key_for_dt(row.transacted_at, zone, period)
-        if b_key in bucket_primary:
-            bucket_primary[b_key] += p_amt
-            bucket_secondary[b_key] += s_amt
-
-        cat_id = row.category_id
         if cat_id not in category_acc:
             category_acc[cat_id] = {
                 "category_id": cat_id,
-                "name": row.category.name,
-                "emoji": row.category.emoji,
+                "name": cat_name,
+                "emoji": cat_emoji,
                 "entry_count": 0,
                 "total_primary": Decimal("0.00"),
                 "total_secondary": Decimal("0.00"),
             }
         entry = category_acc[cat_id]
-        entry["entry_count"] = int(entry["entry_count"]) + 1
+        entry["entry_count"] = int(entry["entry_count"]) + int(cnt)
         entry["total_primary"] = Decimal(entry["total_primary"]) + p_amt
         entry["total_secondary"] = Decimal(entry["total_secondary"]) + s_amt
 
     prev_total_primary = Decimal("0.00")
-    for row in prev_rows:
-        p_amt, _, _, _ = await resolve_primary_secondary_amounts(db, redis, row, user)
+    for base_curr, sec_curr, sum_base, sum_conv in prev_groups:
+        p_amt, _ = await _resolve_group_amounts(base_curr, sec_curr, sum_base, sum_conv)
         prev_total_primary += p_amt
 
     trend_percent: float | None = None

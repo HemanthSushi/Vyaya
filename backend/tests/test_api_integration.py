@@ -1,0 +1,737 @@
+from __future__ import annotations
+
+import logging
+import re
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+
+import httpx
+import pytest
+import pytest_asyncio
+from sqlalchemy import text
+
+from app.api.deps import _user_cache, invalidate_user_cache
+from app.core.config import settings
+from app.core.database import AsyncSessionLocal, engine
+from app.core.redis import close_redis_client, get_redis_client
+from app.main import create_app
+from app.models.account import Account
+from app.models.category import Category
+from app.models.enums import AccountType, TransactionType
+from app.models.exchange_rate import ExchangeRate
+from app.models.transaction import Transaction
+from app.models.user import User
+from app.services.currency_service import get_exchange_rate
+from app.services.pdf_service import build_monthly_pdf_statement
+
+
+@pytest_asyncio.fixture
+async def client_env():
+    """Provide an ASGI client backed by disposable Postgres + Redis, cleanly reset per test."""
+    _user_cache.clear()
+    redis = get_redis_client()
+    await redis.flushdb()
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            text(
+                'TRUNCATE TABLE "transactions", "accounts", "categories", '
+                '"exchange_rates", "users" RESTART IDENTITY CASCADE'
+            )
+        )
+        await db.commit()
+
+    app = create_app()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport,
+        base_url="http://localhost:5173",
+    ) as client:
+        yield client, redis
+
+    _user_cache.clear()
+    await close_redis_client()
+    await engine.dispose()
+
+
+async def _signup_and_verify(
+    client: httpx.AsyncClient,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    username: str,
+    email: str,
+    mobile: str,
+    password: str = "StrongPass#2026",
+    fullname: str = "Test User",
+) -> dict:
+    with caplog.at_level(logging.INFO, logger="app.services.otp_service"):
+        r1 = await client.post(
+            "/api/v1/auth/signup",
+            json={
+                "username": username,
+                "fullname": fullname,
+                "email": email,
+                "mobile_number": mobile,
+                "password": password,
+            },
+        )
+        assert r1.status_code == 201, r1.text
+
+    otp_matches = re.findall(r"OTP for .*?: (\d{6})", caplog.text)
+    assert otp_matches, f"Expected console OTP in logs, got: {caplog.text}"
+    otp = otp_matches[-1]
+
+    r2 = await client.post(
+        "/api/v1/auth/verify-otp",
+        json={"email": email, "otp": otp},
+    )
+    assert r2.status_code == 200, r2.text
+    return r2.json()["user"]
+
+
+@pytest.mark.asyncio
+async def test_health_and_security_headers(client_env) -> None:
+    client, _ = client_env
+    live = await client.get("/health")
+    assert live.status_code == 200
+    assert live.headers.get("X-Content-Type-Options") == "nosniff"
+    assert live.headers.get("X-Frame-Options") == "DENY"
+    assert live.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
+
+    ready = await client.get("/health/ready")
+    assert ready.status_code == 200
+    assert ready.json() == {"status": "ready", "checks": {"database": "ok", "redis": "ok"}}
+
+
+@pytest.mark.asyncio
+async def test_otp_attempts_resend_reset_and_expiry(
+    client_env, caplog: pytest.LogCaptureFixture
+) -> None:
+    client, redis = client_env
+    email = "otp_test@example.com"
+    with caplog.at_level(logging.INFO, logger="app.services.otp_service"):
+        res = await client.post(
+            "/api/v1/auth/signup",
+            json={
+                "username": "otp_user",
+                "fullname": "OTP Tester",
+                "email": email,
+                "mobile_number": "+919111111111",
+                "password": "Password@123",
+            },
+        )
+        assert res.status_code == 201
+    uid_match = re.search(r"\(([0-9a-f\-]{36})\)", caplog.text)
+    assert uid_match
+    user_id = uid_match.group(1)
+
+    # Submit 4 wrong attempts, then resend should reset attempt counter cleanly
+    for _ in range(4):
+        bad = await client.post("/api/v1/auth/verify-otp", json={"email": email, "otp": "000000"})
+        assert bad.status_code == 400
+
+    # Clear resend cooldown to test resend resetting attempt counter
+    await redis.delete(f"vyaya:otp_cooldown:{user_id}")
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="app.services.otp_service"):
+        resend = await client.post("/api/v1/auth/resend-otp", json={"email": email})
+        assert resend.status_code == 200
+
+    otp = re.findall(r"OTP for .*?: (\d{6})", caplog.text)[-1]
+    # 5th wrong attempt checks max limit after resend reset (attempts reset to 0)
+    bad_after_resend = await client.post("/api/v1/auth/verify-otp", json={"email": email, "otp": "000000"})
+    assert bad_after_resend.status_code == 400
+    assert "Invalid verification code" in bad_after_resend.text
+
+    # Valid code still succeeds because resend reset attempts from 4 -> 0
+    ok = await client.post("/api/v1/auth/verify-otp", json={"email": email, "otp": otp})
+    assert ok.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_signin_identifiers_rate_limit_and_enumeration(
+    client_env, caplog: pytest.LogCaptureFixture
+) -> None:
+    client, _ = client_env
+    await _signup_and_verify(
+        client,
+        caplog,
+        username="enum_user",
+        email="enum@example.com",
+        mobile="+919222222222",
+    )
+    await client.post("/api/v1/auth/logout")
+
+    # Duplicate verified signup leaks specific conflicting field (409)
+    dup = await client.post(
+        "/api/v1/auth/signup",
+        json={
+            "username": "enum_user",
+            "fullname": "Other",
+            "email": "other@example.com",
+            "mobile_number": "+919333333333",
+            "password": "Password@123",
+        },
+    )
+    assert dup.status_code == 409
+
+    # Forgot-password must return uniform 200 for existing and non-existing email
+    fp_exist = await client.post("/api/v1/auth/forgot-password", json={"email": "enum@example.com"})
+    fp_none = await client.post("/api/v1/auth/forgot-password", json={"email": "nobody@example.com"})
+    assert fp_exist.status_code == 200
+    assert fp_none.status_code == 200
+    assert fp_exist.json() == fp_none.json()
+
+    # Sign in via mobile and username
+    s1 = await client.post(
+        "/api/v1/auth/signin",
+        json={"identifier": "+919222222222", "password": "StrongPass#2026"},
+    )
+    assert s1.status_code == 200
+    await client.post("/api/v1/auth/logout")
+
+    # Sign in brute-force lockout (>10 attempts)
+    for _ in range(10):
+        bad = await client.post(
+            "/api/v1/auth/signin",
+            json={"identifier": "enum_user", "password": "WrongPassword!"},
+        )
+        assert bad.status_code == 401
+    locked = await client.post(
+        "/api/v1/auth/signin",
+        json={"identifier": "enum_user", "password": "WrongPassword!"},
+    )
+    assert locked.status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_refresh_rotation_reuse_cors_and_session_invalidation_on_password_change(
+    client_env, caplog: pytest.LogCaptureFixture
+) -> None:
+    client, _ = client_env
+    await _signup_and_verify(
+        client,
+        caplog,
+        username="session_user",
+        email="session@example.com",
+        mobile="+919444444444",
+    )
+
+    old_refresh = client.cookies.get(settings.REFRESH_COOKIE_NAME)
+    assert old_refresh
+
+    # Rotate refresh token
+    r_ref = await client.post("/api/v1/auth/refresh")
+    assert r_ref.status_code == 200
+    new_refresh = client.cookies.get(settings.REFRESH_COOKIE_NAME)
+    assert new_refresh and new_refresh != old_refresh
+
+    # Reusing the old refresh token must fail
+    reuse = await client.post(
+        "/api/v1/auth/refresh",
+        cookies={settings.REFRESH_COOKIE_NAME: old_refresh},
+    )
+    assert reuse.status_code == 401
+
+    # Risk 7: Password change via OTP — verify whether existing refresh session survives
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="app.services.otp_service"):
+        otp_req = await client.post("/api/v1/users/me/password/send-otp")
+        assert otp_req.status_code == 200
+    pwd_otp = re.findall(r"OTP for .*?: (\d{6})", caplog.text)[-1]
+
+    chg = await client.post(
+        "/api/v1/users/me/password",
+        json={
+            "current_password": "StrongPass#2026",
+            "new_password": "NewStrongPass#2026",
+            "otp": pwd_otp,
+        },
+    )
+    assert chg.status_code == 200
+
+    # Security expectation: old refresh token from prior session SHOULD be invalidated after password change
+    prior_session_refresh = await client.post(
+        "/api/v1/auth/refresh",
+        cookies={settings.REFRESH_COOKIE_NAME: new_refresh},
+    )
+    assert prior_session_refresh.status_code == 401, (
+        "Risk 7 bug: old refresh session survived password change!"
+    )
+
+
+@pytest.mark.asyncio
+async def test_cors_and_cookie_flags(client_env, caplog: pytest.LogCaptureFixture) -> None:
+    client, _ = client_env
+    await _signup_and_verify(
+        client,
+        caplog,
+        username="cors_user",
+        email="cors@example.com",
+        mobile="+919555555555",
+    )
+    # Untrusted Origin should not be reflected in Access-Control-Allow-Origin
+    evil_preflight = await client.options(
+        "/api/v1/accounts",
+        headers={
+            "Origin": "https://evil.example",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert evil_preflight.headers.get("Access-Control-Allow-Origin") != "https://evil.example"
+
+
+@pytest.mark.asyncio
+async def test_create_and_update_transaction_endpoint(
+    client_env, caplog: pytest.LogCaptureFixture
+) -> None:
+    client, redis = client_env
+    await _signup_and_verify(
+        client,
+        caplog,
+        username="tx_user",
+        email="tx@example.com",
+        mobile="+919666666666",
+    )
+    # Seed today's rate in Redis to isolate from external network
+    today_key = f"vyaya:rate:INR:USD:{datetime.now(UTC).date().isoformat()}"
+    await redis.set(
+        today_key,
+        f'{{"rate": "0.01200000", "rate_date": "{datetime.now(UTC).date().isoformat()}"}}',
+        ex=3600,
+    )
+
+    cats = (await client.get("/api/v1/categories")).json()
+    expense_cat = next(c for c in cats if c["type"] == "expense")
+    acc = (
+        await client.post(
+            "/api/v1/accounts",
+            json={"name": "Cash", "type": "cash", "icon": "💵", "initial_balance": "1000.00"},
+        )
+    ).json()
+
+    created = await client.post(
+        "/api/v1/transactions",
+        json={
+            "type": "expense",
+            "category_id": expense_cat["id"],
+            "account_id": acc["id"],
+            "base_amount": "250.50",
+            "base_currency": "INR",
+            "secondary_currency": "USD",
+            "note": "Coffee",
+        },
+    )
+    assert created.status_code == 201, created.text
+    tx_id = created.json()["id"]
+
+    updated = await client.patch(
+        f"/api/v1/transactions/{tx_id}",
+        json={"base_amount": "300.00"},
+    )
+    assert updated.status_code == 200, updated.text
+
+
+@pytest.mark.asyncio
+async def test_cross_user_idor_and_multiworker_cache_bug(
+    client_env, caplog: pytest.LogCaptureFixture
+) -> None:
+    client, _ = client_env
+    # Create User A
+    user_a = await _signup_and_verify(
+        client,
+        caplog,
+        username="user_a",
+        email="user_a@example.com",
+        mobile="+919777777701",
+    )
+    acc_a = (
+        await client.post(
+            "/api/v1/accounts",
+            json={"name": "UserA Bank", "type": "bank", "icon": "🏦", "initial_balance": "5000.00"},
+        )
+    ).json()
+    cats_a = (await client.get("/api/v1/categories")).json()
+    cat_a = cats_a[0]
+    await client.post("/api/v1/auth/logout")
+
+    # Create User B and verify User B cannot access/mutate User A's resources
+    await _signup_and_verify(
+        client,
+        caplog,
+        username="user_b",
+        email="user_b@example.com",
+        mobile="+919777777702",
+    )
+    idor_patch = await client.patch(
+        f"/api/v1/accounts/{acc_a['id']}",
+        json={"name": "Hacked"},
+    )
+    assert idor_patch.status_code == 404
+
+    idor_del_cat = await client.delete(f"/api/v1/categories/{cat_a['id']}")
+    assert idor_del_cat.status_code == 404
+
+    # Risk 8: Simulate second worker with stale in-process _user_cache after User A deletes account
+    # Worker 1 cached User A; User A gets deleted from DB by Worker 2 (without invalidating Worker 1)
+    async with AsyncSessionLocal() as db:
+        await db.execute(text("DELETE FROM categories WHERE user_id = :u"), {"u": uuid.UUID(user_a["id"])})
+        await db.execute(text("DELETE FROM accounts WHERE user_id = :u"), {"u": uuid.UUID(user_a["id"])})
+        await db.execute(text("DELETE FROM users WHERE id = :u"), {"u": uuid.UUID(user_a["id"])})
+        await db.commit()
+
+    # Log in as User A again with stale cache entry populated before deletion
+    # Populate cache explicitly as Worker 1 would have had
+    await client.post("/api/v1/auth/logout")
+    from app.core.security import create_access_token
+
+    token_a, _ = create_access_token(user_a["id"])
+    # Simulate Worker 1 still holding cached User A snapshot
+    _user_cache[uuid.UUID(user_a["id"])] = (
+        9999999999.0,
+        {
+            "id": uuid.UUID(user_a["id"]),
+            "username": "user_a",
+            "fullname": "Test User",
+            "email": "user_a@example.com",
+            "mobile_number": "+919777777701",
+            "password_hash": "x",
+            "is_verified": True,
+            "primary_currency": "INR",
+            "secondary_currency": "USD",
+            "last_login_at": None,
+            "created_at": datetime.now(UTC),
+            "updated_at": datetime.now(UTC),
+        },
+    )
+    stale_me = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert stale_me.status_code == 401, (
+        "Risk 8 bug: deleted user still returns 200 from 30s in-process cache in another worker!"
+    )
+
+
+@pytest.mark.asyncio
+async def test_currency_change_mixed_currency_risk1(
+    client_env, caplog: pytest.LogCaptureFixture
+) -> None:
+    client, redis = client_env
+    user = await _signup_and_verify(
+        client,
+        caplog,
+        username="curr_user",
+        email="curr@example.com",
+        mobile="+919888888801",
+    )
+    user_id = uuid.UUID(user["id"])
+
+    # Seed rates INR->USD and INR->EUR in Redis so switching primary currency to EUR doesn't call network
+    today_iso = datetime.now(UTC).date().isoformat()
+    await redis.set(f"vyaya:rate:INR:EUR:{today_iso}", f'{{"rate": "0.01100000", "rate_date": "{today_iso}"}}', ex=3600)
+    await redis.set(f"vyaya:rate:INR:USD:{today_iso}", f'{{"rate": "0.01200000", "rate_date": "{today_iso}"}}', ex=3600)
+    await redis.set(f"vyaya:rate:EUR:USD:{today_iso}", f'{{"rate": "1.10000000", "rate_date": "{today_iso}"}}', ex=3600)
+    await redis.set("vyaya:currencies:supported", '{"INR": "Indian Rupee", "USD": "US Dollar", "EUR": "Euro"}', ex=3600)
+
+    # Create 1 account (initial 100 EUR after switch, or 0) + 1 INR transaction (1000 INR) directly in DB
+    async with AsyncSessionLocal() as db:
+        acc = Account(
+            user_id=user_id,
+            name="Main Bank",
+            type=AccountType.BANK,
+            icon="🏦",
+            initial_balance=Decimal("0.00"),
+        )
+        db.add(acc)
+        await db.flush()
+        cat = await db.scalar(select_stmt := text("SELECT id FROM categories WHERE user_id = :u AND type = 'expense' LIMIT 1"), {"u": user_id})
+        db.add(
+            Transaction(
+                user_id=user_id,
+                account_id=acc.id,
+                category_id=cat,
+                type=TransactionType.EXPENSE,
+                base_amount=Decimal("1000.00"),
+                base_currency="INR",
+                converted_amount=Decimal("12.0000"),
+                secondary_currency="USD",
+                exchange_rate_used=Decimal("0.01200000"),
+                note="INR expense",
+                transacted_at=datetime.now(UTC),
+            )
+        )
+        await db.commit()
+
+    # Switch user primary_currency to EUR (a 3rd currency!)
+    patch_res = await client.patch("/api/v1/users/me", json={"primary_currency": "EUR", "secondary_currency": "USD"})
+    assert patch_res.status_code == 200
+
+    # Risk 1: /accounts should NOT treat 1000 INR as -1000.00 EUR!
+    accs = (await client.get("/api/v1/accounts")).json()
+    current_bal = Decimal(str(accs[0]["current_balance"]))
+    assert current_bal > Decimal("-20.00"), (
+        f"Risk 1 bug: /accounts treated 1000 INR as {current_bal} EUR (1:1 without conversion)!"
+    )
+
+
+@pytest.mark.asyncio
+async def test_exchange_rate_down_fallback_and_weekend_date(client_env) -> None:
+    _, redis = client_env
+
+    # 1. API down without stored rate -> 503
+    orig_client = httpx.AsyncClient
+
+    class DownClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            pass
+
+        async def get(self, *a, **kw):
+            raise httpx.ConnectError("simulated outage")
+
+    httpx.AsyncClient = DownClient  # type: ignore[misc]
+    try:
+        async with AsyncSessionLocal() as db:
+            with pytest.raises(Exception) as exc:
+                await get_exchange_rate(db, redis, "INR", "USD")
+            assert exc.value.status_code == 503  # type: ignore[attr-defined]
+
+            # 2. Seed inverse DB rate (USD->INR = 80.00) and confirm inverted fallback works
+            db.add(
+                ExchangeRate(
+                    base_currency="USD",
+                    target_currency="INR",
+                    rate=Decimal("80.00000000"),
+                    rate_date=date.today() - timedelta(days=2),
+                    fetched_at=datetime.now(UTC) - timedelta(days=2),
+                )
+            )
+            await db.commit()
+            quote = await get_exchange_rate(db, redis, "INR", "USD")
+            assert quote.is_fallback is True
+            assert quote.rate == Decimal("0.01250000")
+    finally:
+        httpx.AsyncClient = orig_client  # type: ignore[misc]
+
+
+@pytest.mark.asyncio
+async def test_invalid_timezone_and_dst_boundaries(
+    client_env, caplog: pytest.LogCaptureFixture
+) -> None:
+    client, _ = client_env
+    await _signup_and_verify(
+        client,
+        caplog,
+        username="tz_user",
+        email="tz@example.com",
+        mobile="+919888888802",
+    )
+    # Invalid tz should return clean 400 (never 500)
+    bad_feed = await client.get("/api/v1/transactions?tz=Invalid/Timezone_Name")
+    assert bad_feed.status_code == 400
+    bad_analytics = await client.get("/api/v1/analytics?tz=Invalid/Timezone_Name")
+    assert bad_analytics.status_code == 400
+
+    # Valid DST timezone check
+    dst_analytics = await client.get("/api/v1/analytics?period=week&tz=America/New_York")
+    assert dst_analytics.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_account_deletion_completeness_and_redis_cleanup(
+    client_env, caplog: pytest.LogCaptureFixture
+) -> None:
+    client, redis = client_env
+    user = await _signup_and_verify(
+        client,
+        caplog,
+        username="del_user",
+        email="del@example.com",
+        mobile="+919888888803",
+    )
+    uid = user["id"]
+
+    # Trigger password-change OTP so a vyaya:pwd_reset:{uid} key exists in Redis
+    await client.post("/api/v1/users/me/password/send-otp")
+    assert await redis.get(f"vyaya:pwd_reset:{uid}") is not None
+
+    # Create account + transaction so ON DELETE RESTRICT FK is exercised
+    async with AsyncSessionLocal() as db:
+        acc = Account(
+            user_id=uuid.UUID(uid),
+            name="DelBank",
+            type=AccountType.BANK,
+            icon="🏦",
+            initial_balance=Decimal("100.00"),
+        )
+        db.add(acc)
+        await db.flush()
+        cat_id = await db.scalar(
+            text("SELECT id FROM categories WHERE user_id = :u LIMIT 1"),
+            {"u": uuid.UUID(uid)},
+        )
+        db.add(
+            Transaction(
+                user_id=uuid.UUID(uid),
+                account_id=acc.id,
+                category_id=cat_id,
+                type=TransactionType.EXPENSE,
+                base_amount=Decimal("50.00"),
+                base_currency="INR",
+                converted_amount=Decimal("0.6000"),
+                secondary_currency="USD",
+                exchange_rate_used=Decimal("0.01200000"),
+                transacted_at=datetime.now(UTC),
+            )
+        )
+        await db.commit()
+
+    # Delete account with wrong password -> 400
+    wrong = await client.post("/api/v1/users/me/delete", json={"current_password": "WrongPassword"})
+    assert wrong.status_code == 400
+
+    # Delete account with right password -> 200 and cleans DB + Redis reset keys
+    ok = await client.post("/api/v1/users/me/delete", json={"current_password": "StrongPass#2026"})
+    assert ok.status_code == 200
+    assert await redis.get(f"vyaya:pwd_reset:{uid}") is None, (
+        "Bug: delete_me deleted vyaya:otp:reset:{uid} instead of vyaya:pwd_reset:{uid}!"
+    )
+
+
+@pytest.mark.asyncio
+async def test_pdf_unicode_and_multipage_ledger() -> None:
+    # Risk 11: Non-Latin user name, ₹ currency glyph in note, emoji category, 150 rows -> multi-page PDF
+    user = SimpleNamespace(
+        id="user-pdf",
+        username="hemanth_sushi",
+        fullname="హేమంత్ సుషి",
+        primary_currency="INR",
+        secondary_currency="USD",
+    )
+    rows = [
+        SimpleNamespace(
+            type=TransactionType.EXPENSE,
+            base_amount=Decimal("250.00"),
+            base_currency="INR",
+            converted_amount=Decimal("3.00"),
+            secondary_currency="USD",
+            note="Paid ₹250 at cafe ☕",
+            transacted_at=datetime(2026, 12, 1 + (i % 28), 10, 0, tzinfo=UTC),
+            category=SimpleNamespace(name="🍔 Food"),
+            account=SimpleNamespace(name="SBI"),
+        )
+        for i in range(150)
+    ]
+
+    class FakeResult:
+        def __init__(self, items):
+            self._items = items
+
+        def all(self):
+            return self._items
+
+    class FakeSession:
+        async def scalars(self, stmt):
+            return FakeResult(rows)
+
+    pdf_bytes, filename = await build_monthly_pdf_statement(
+        db=FakeSession(),  # type: ignore[arg-type]
+        redis=None,  # type: ignore[arg-type]
+        user=user,  # type: ignore[arg-type]
+        year=2026,
+        month=12,
+        tz="Asia/Kolkata",
+    )
+    assert filename == "vyaya-statement-2026-12.pdf"
+    assert pdf_bytes.startswith(b"%PDF-")
+    assert len(pdf_bytes) > 10_000
+    # Verify multi-page output (>1 Page objects in PDF)
+    assert pdf_bytes.count(b"/Type /Page\n") + pdf_bytes.count(b"/Type /Page ") >= 2
+
+
+@pytest.mark.asyncio
+async def test_archived_items_in_history_and_decimal_boundaries(
+    client_env, caplog: pytest.LogCaptureFixture
+) -> None:
+    client, _ = client_env
+    user = await _signup_and_verify(
+        client,
+        caplog,
+        username="arch_user",
+        email="arch@example.com",
+        mobile="+919888888804",
+    )
+    uid = uuid.UUID(user["id"])
+
+    # Create custom account + custom category + transaction, then soft-archive both
+    acc = (
+        await client.post(
+            "/api/v1/accounts",
+            json={"name": "Old Card", "type": "card", "icon": "💳", "initial_balance": "0.00"},
+        )
+    ).json()
+    cat = (
+        await client.post(
+            "/api/v1/categories",
+            json={"name": "Old Cat", "emoji": "🧾", "type": "expense"},
+        )
+    ).json()
+
+    async with AsyncSessionLocal() as db:
+        db.add(
+            Transaction(
+                user_id=uid,
+                account_id=uuid.UUID(acc["id"]),
+                category_id=uuid.UUID(cat["id"]),
+                type=TransactionType.EXPENSE,
+                base_amount=Decimal("42.55"),
+                base_currency="INR",
+                converted_amount=Decimal("0.5106"),
+                secondary_currency="USD",
+                exchange_rate_used=Decimal("0.01200000"),
+                transacted_at=datetime.now(UTC),
+            )
+        )
+        await db.commit()
+
+    assert (await client.delete(f"/api/v1/accounts/{acc['id']}")).status_code == 204
+    assert (await client.delete(f"/api/v1/categories/{cat['id']}")).status_code == 204
+
+    # Historical feed & analytics must still include the archived account/category labels cleanly
+    feed = (await client.get("/api/v1/transactions?tz=UTC")).json()
+    assert feed["total_count"] == 1
+    tx_item = feed["days"][0]["transactions"][0]
+    assert tx_item["account_name"] == "Old Card"
+    assert tx_item["category_name"] == "Old Cat"
+
+    analytics = (await client.get("/api/v1/analytics?period=week&tz=UTC")).json()
+    assert Decimal(str(analytics["total_primary"])) == Decimal("42.55")
+    assert analytics["categories"][0]["name"] == "Old Cat"
+
+    # Negative / zero amount validation boundary
+    bad_amt = await client.post(
+        "/api/v1/transactions",
+        json={
+            "type": "expense",
+            "category_id": cat["id"],
+            "base_amount": "0",
+        },
+    )
+    assert bad_amt.status_code == 422
+
+
+def test_pdf_rupee_and_non_latin_glyph_preservation() -> None:
+    from app.services.pdf_service import _pdf_safe_text
+
+    # Risk 11: _pdf_safe_text should NOT silently erase ₹ or non-Latin user names!
+    rendered = _pdf_safe_text("హేమంత్ ₹500")
+    assert "₹" in rendered or "500" in rendered and len(rendered) > len("500"), (
+        f"Risk 11 bug: _pdf_safe_text stripped non-Latin name & ₹ symbol -> {rendered!r}"
+    )

@@ -244,9 +244,10 @@ async def authenticate_user(
             },
         )
 
-    user.last_login_at = datetime.now(UTC)
+    now = datetime.now(UTC)
+    user.last_login_at = now
+    user.updated_at = now
     await db.commit()
-    await db.refresh(user)
     tokens = await _issue_token_pair(redis, user.id)
     return user, tokens
 
@@ -282,9 +283,10 @@ async def rotate_refresh_session(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User session invalid.")
 
     await redis.delete(_refresh_key(jti))
-    user.last_login_at = datetime.now(UTC)
+    now = datetime.now(UTC)
+    user.last_login_at = now
+    user.updated_at = now
     await db.commit()
-    await db.refresh(user)
     tokens = await _issue_token_pair(redis, user.id)
     return user, tokens
 

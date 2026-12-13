@@ -6,12 +6,14 @@ import {
   CreditCard,
   LogOut,
   Tag,
+  Trash2,
   User as UserIcon,
 } from "lucide-react";
 import { AnimatedThemeToggler } from "@/registry/magicui/animated-theme-toggler";
 import { AccountsSheet } from "@/components/settings/AccountsSheet";
 import { CategoriesSheet } from "@/components/settings/CategoriesSheet";
 import { CurrencySheet } from "@/components/settings/CurrencySheet";
+import { DeleteAccountSheet } from "@/components/settings/DeleteAccountSheet";
 import { ProfileDetailsSheet } from "@/components/settings/ProfileDetailsSheet";
 import { useAuth } from "@/hooks/useAuth";
 import { useAccounts, useCategories } from "@/hooks/useMetaQueries";
@@ -37,6 +39,7 @@ export function SettingsPage() {
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const totalAccountBalance = accounts.reduce(
     (sum, acc) => sum + (Number(acc.current_balance) || 0),
@@ -193,6 +196,16 @@ export function SettingsPage() {
         Sign Out
       </button>
 
+      {/* Delete Account */}
+      <button
+        type="button"
+        onClick={() => setDeleteOpen(true)}
+        className="mt-1 flex h-9 w-full items-center justify-center gap-1.5 bg-transparent text-xs font-medium text-neutral-400 transition hover:text-red-600 active:opacity-70 dark:text-zinc-500 dark:hover:text-red-400"
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+        Delete Account
+      </button>
+
       <footer className="mt-8 text-center">
         <p className="text-xs font-medium text-neutral-400 dark:text-zinc-500">
           Vyaya v{__APP_VERSION__}
@@ -206,6 +219,7 @@ export function SettingsPage() {
         open={categoriesOpen}
         onOpenChange={setCategoriesOpen}
       />
+      <DeleteAccountSheet open={deleteOpen} onOpenChange={setDeleteOpen} />
     </section>
   );
 }

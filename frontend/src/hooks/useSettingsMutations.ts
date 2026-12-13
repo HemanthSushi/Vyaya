@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AUTH_USER_QUERY_KEY } from "@/hooks/useAuth";
+import { AUTH_USER_QUERY_KEY, writeUserHint } from "@/hooks/useAuth";
 import { ACCOUNTS_QUERY_KEY, CATEGORIES_QUERY_KEY } from "@/hooks/useMetaQueries";
 import { TRANSACTIONS_KEY_PREFIX } from "@/hooks/useTransactions";
 import { apiRequest } from "@/lib/api";
@@ -18,6 +18,7 @@ export function useUpdateProfile() {
         body: JSON.stringify(payload),
       }),
     onSuccess: (updatedUser) => {
+      writeUserHint(updatedUser);
       qc.setQueryData(AUTH_USER_QUERY_KEY, updatedUser);
       void qc.invalidateQueries({ queryKey: TRANSACTIONS_KEY_PREFIX });
       void qc.invalidateQueries({ queryKey: ["analytics"] });
@@ -48,6 +49,22 @@ export function useChangePassword() {
         method: "POST",
         body: JSON.stringify(payload),
       }),
+  });
+}
+
+export function useDeleteAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { current_password: string }) =>
+      apiRequest<{ message: string }>("/users/me/delete", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      writeUserHint(null);
+      qc.setQueryData(AUTH_USER_QUERY_KEY, null);
+      qc.clear();
+    },
   });
 }
 

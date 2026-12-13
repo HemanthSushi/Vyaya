@@ -2,7 +2,7 @@ import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, prime_user_cache
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.redis import get_redis
@@ -57,7 +57,7 @@ def _set_auth_cookies(response: Response, tokens: TokenPair) -> None:
     )
 
 
-def _clear_auth_cookies(response: Response) -> None:
+def clear_auth_cookies(response: Response) -> None:
     common_kwargs = {
         "httponly": True,
         "secure": settings.cookie_secure,
@@ -110,6 +110,7 @@ async def verify_otp(
         otp=payload.otp,
     )
     _set_auth_cookies(response, tokens)
+    prime_user_cache(user)
     return AuthResponse(
         message="Email verified successfully.",
         user=UserResponse.model_validate(user),
@@ -145,6 +146,7 @@ async def signin(
         client_ip=_client_ip(request),
     )
     _set_auth_cookies(response, tokens)
+    prime_user_cache(user)
     return AuthResponse(
         message="Signed in successfully.",
         user=UserResponse.model_validate(user),
@@ -166,6 +168,7 @@ async def refresh(
         refresh_token=refresh_token,
     )
     _set_auth_cookies(response, tokens)
+    prime_user_cache(user)
     return AuthResponse(
         message="Session refreshed.",
         user=UserResponse.model_validate(user),
@@ -181,7 +184,7 @@ async def logout(
     """Revoke refresh token in Redis and clear auth cookies."""
     refresh_token = request.cookies.get(settings.REFRESH_COOKIE_NAME)
     await revoke_refresh_session(redis=redis, refresh_token=refresh_token)
-    _clear_auth_cookies(response)
+    clear_auth_cookies(response)
     return MessageResponse(message="Logged out successfully.")
 
 
@@ -220,6 +223,7 @@ async def reset_password(
         new_password=payload.new_password,
     )
     _set_auth_cookies(response, tokens)
+    prime_user_cache(user)
     return AuthResponse(
         message="Password updated successfully.",
         user=UserResponse.model_validate(user),

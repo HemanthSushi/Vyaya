@@ -116,3 +116,67 @@ async def test_otp_issue_and_verify_with_max_attempts(monkeypatch: pytest.Monkey
 
     await verify_user_otp(redis, user_id, captured[0])
     assert await redis.get(f"vyaya:otp:{user_id}") is None
+
+
+@pytest.mark.asyncio
+async def test_delete_me_verifies_password_and_clears_data() -> None:
+    from types import SimpleNamespace
+    from fastapi import HTTPException, Response
+    from app.api.v1.users import delete_me
+    from app.schemas.user import DeleteAccountRequest
+
+    user_id = uuid.uuid4()
+    user = SimpleNamespace(
+        id=user_id,
+        password_hash=hash_password("CorrectPass123!"),
+    )
+
+    class FakeDB:
+        def __init__(self) -> None:
+            self.executed_tables: list[str] = []
+            self.committed = False
+
+        async def get(self, model, key):
+            return user if key == user_id else None
+
+        async def execute(self, stmt) -> None:
+            self.executed_tables.append(str(stmt.table.name))
+
+        async def commit(self) -> None:
+            self.committed = True
+
+    redis = FakeRedis()
+    await redis.set(f"vyaya:otp:reset:{user_id}", "stub", ex=60)
+    request = SimpleNamespace(cookies={})
+
+    db_wrong = FakeDB()
+    with pytest.raises(HTTPException) as exc_info:
+        await delete_me(
+            payload=DeleteAccountRequest(current_password="WrongPassword"),
+            request=request,  # type: ignore[arg-type]
+            response=Response(),
+            db=db_wrong,  # type: ignore[arg-type]
+            redis=redis,  # type: ignore[arg-type]
+            current_user=user,  # type: ignore[arg-type]
+        )
+    assert exc_info.value.status_code == 400
+    assert db_wrong.committed is False
+    assert db_wrong.executed_tables == []
+
+    db_ok = FakeDB()
+    resp = Response()
+    result = await delete_me(
+        payload=DeleteAccountRequest(current_password="CorrectPass123!"),
+        request=request,  # type: ignore[arg-type]
+        response=resp,
+        db=db_ok,  # type: ignore[arg-type]
+        redis=redis,  # type: ignore[arg-type]
+        current_user=user,  # type: ignore[arg-type]
+    )
+    assert result.message == "Account deleted successfully."
+    assert db_ok.committed is True
+    assert db_ok.executed_tables == ["transactions", "accounts", "categories", "users"]
+    assert await redis.get(f"vyaya:otp:reset:{user_id}") is None
+    set_cookie_headers = resp.headers.getlist("set-cookie")
+    assert any("vyaya_access" in h for h in set_cookie_headers)
+    assert any("vyaya_refresh" in h for h in set_cookie_headers)

@@ -8,7 +8,7 @@ import redis.asyncio as aioredis
 from fastapi import HTTPException, status
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload
 
 from app.core.timezone import resolve_timezone
 from app.models.account import Account
@@ -127,46 +127,89 @@ async def get_transaction_feed(
     zone = resolve_timezone(tz)
     week_start_utc, week_end_utc, today_local = _current_week_utc_bounds(zone)
 
-    # Weekly spent & income totals in the current Mon-Sun local week
-    weekly_stmt = select(Transaction).where(
-        Transaction.user_id == user.id,
-        Transaction.transacted_at >= week_start_utc,
-        Transaction.transacted_at < week_end_utc,
+    # Weekly spent & income totals aggregated in SQL for the current Mon-Sun local week
+    weekly_stmt = (
+        select(
+            Transaction.type,
+            Transaction.base_currency,
+            Transaction.secondary_currency,
+            func.coalesce(func.sum(Transaction.base_amount), Decimal("0.00")),
+            func.coalesce(func.sum(Transaction.converted_amount), Decimal("0.00")),
+        )
+        .where(
+            Transaction.user_id == user.id,
+            Transaction.transacted_at >= week_start_utc,
+            Transaction.transacted_at < week_end_utc,
+        )
+        .group_by(
+            Transaction.type,
+            Transaction.base_currency,
+            Transaction.secondary_currency,
+        )
     )
-    weekly_rows = list((await db.scalars(weekly_stmt)).all())
+    weekly_groups = (await db.execute(weekly_stmt)).all()
 
     weekly_spent = Decimal("0.00")
     weekly_spent_secondary = Decimal("0.00")
     weekly_income = Decimal("0.00")
-    for row in weekly_rows:
-        p_amt, _, s_amt, s_curr = await resolve_primary_secondary_amounts(db, redis, row, user)
-        if row.type == TransactionType.INCOME:
+    rate_cache: dict[tuple[str, str], Decimal] = {}
+
+    async def _rate(src: str, dst: str) -> Decimal:
+        pair = (src, dst)
+        if pair not in rate_cache:
+            rate_cache[pair] = (await get_exchange_rate(db, redis, src, dst)).rate
+        return rate_cache[pair]
+
+    for row_type, base_curr, sec_curr, sum_base, sum_conv in weekly_groups:
+        sum_base_d = Decimal(sum_base)
+        sum_conv_d = Decimal(sum_conv)
+        if base_curr == user.primary_currency:
+            p_amt = quantize_amount(sum_base_d, 2)
+            s_amt = quantize_amount(sum_conv_d, 2)
+            s_curr = sec_curr
+        elif sec_curr == user.primary_currency:
+            p_amt = quantize_amount(sum_conv_d, 2)
+            s_amt = quantize_amount(sum_base_d, 2)
+            s_curr = base_curr
+        else:
+            p_amt = quantize_amount(sum_base_d * await _rate(base_curr, user.primary_currency), 2)
+            s_amt = quantize_amount(sum_conv_d, 2)
+            s_curr = sec_curr
+
+        if row_type == TransactionType.INCOME:
             weekly_income += p_amt
             continue
         weekly_spent += p_amt
         if s_curr == user.secondary_currency:
             weekly_spent_secondary += s_amt
         else:
-            quote = await get_exchange_rate(db, redis, user.primary_currency, user.secondary_currency)
-            weekly_spent_secondary += quantize_amount(p_amt * quote.rate, 2)
+            weekly_spent_secondary += quantize_amount(
+                p_amt * await _rate(user.primary_currency, user.secondary_currency),
+                2,
+            )
 
     base_filter = [Transaction.user_id == user.id]
     if tx_type is not None:
         base_filter.append(Transaction.type == tx_type)
 
-    total_count = int(
-        (await db.scalar(select(func.count()).select_from(Transaction).where(*base_filter))) or 0
-    )
-
     feed_stmt = (
-        select(Transaction)
-        .options(selectinload(Transaction.category), selectinload(Transaction.account))
+        select(Transaction, func.count().over().label("_total_count"))
+        .options(joinedload(Transaction.category), joinedload(Transaction.account))
         .where(*base_filter)
         .order_by(desc(Transaction.transacted_at), desc(Transaction.created_at))
         .offset(offset)
         .limit(limit)
     )
-    rows = list((await db.scalars(feed_stmt)).all())
+    result_rows = (await db.execute(feed_stmt)).all()
+    rows = [item[0] for item in result_rows]
+    if result_rows:
+        total_count = int(result_rows[0][1])
+    elif offset == 0:
+        total_count = 0
+    else:
+        total_count = int(
+            (await db.scalar(select(func.count()).select_from(Transaction).where(*base_filter))) or 0
+        )
 
     grouped: OrderedDict[date, list[TransactionResponse]] = OrderedDict()
     for row in rows:

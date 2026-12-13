@@ -11,12 +11,14 @@ function RootView() {
   const { user, isLoading } = useAuth();
   const { theme } = useTheme();
   const particleColor = theme === "dark" ? "#ffffff" : "#000000";
+  const particleQuantity =
+    typeof window !== "undefined" && window.innerWidth < 640 ? 45 : 75;
 
   return (
     <div className="relative min-h-dvh w-full bg-white dark:bg-[#09090B]">
       <Particles
         className="pointer-events-none fixed inset-0 z-[35]"
-        quantity={90}
+        quantity={particleQuantity}
         size={0.9}
         ease={80}
         color={particleColor}

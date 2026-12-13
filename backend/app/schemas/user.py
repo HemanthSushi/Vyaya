@@ -54,3 +54,7 @@ class ChangePasswordRequest(BaseModel):
         if not _OTP_RE.fullmatch(cleaned):
             raise ValueError("OTP must be a 6-digit numeric code.")
         return cleaned
+
+
+class DeleteAccountRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)

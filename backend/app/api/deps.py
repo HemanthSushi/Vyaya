@@ -1,3 +1,4 @@
+import time
 import uuid
 
 import jwt
@@ -8,6 +9,39 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import decode_token
 from app.models.user import User
+
+_USER_CACHE_TTL_SECONDS = 30.0
+_USER_CACHE_MAX_SIZE = 512
+_user_cache: dict[uuid.UUID, tuple[float, dict[str, object]]] = {}
+
+
+def invalidate_user_cache(user_id: uuid.UUID) -> None:
+    """Evict a user's cached profile after profile, password, login, or delete mutations."""
+    _user_cache.pop(user_id, None)
+
+
+def prime_user_cache(user: User) -> None:
+    """Warm the in-process cache right after login, OTP verify, refresh, or reset."""
+    if len(_user_cache) >= _USER_CACHE_MAX_SIZE:
+        _user_cache.clear()
+    _user_cache[user.id] = (time.monotonic() + _USER_CACHE_TTL_SECONDS, _snapshot_user(user))
+
+
+def _snapshot_user(user: User) -> dict[str, object]:
+    return {
+        "id": user.id,
+        "username": user.username,
+        "fullname": user.fullname,
+        "email": user.email,
+        "mobile_number": user.mobile_number,
+        "password_hash": user.password_hash,
+        "is_verified": user.is_verified,
+        "primary_currency": user.primary_currency,
+        "secondary_currency": user.secondary_currency,
+        "last_login_at": user.last_login_at,
+        "created_at": user.created_at,
+        "updated_at": user.updated_at,
+    }
 
 
 def _extract_access_token(request: Request) -> str | None:
@@ -41,12 +75,21 @@ async def get_current_user(
             detail="Invalid or expired access token.",
         ) from exc
 
-    user = await db.get(User, user_id)
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found.",
-        )
+    now = time.monotonic()
+    cached = _user_cache.get(user_id)
+    if cached is not None and cached[0] > now:
+        user = User(**cached[1])
+    else:
+        user = await db.get(User, user_id)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="User not found.",
+            )
+        if len(_user_cache) >= _USER_CACHE_MAX_SIZE:
+            _user_cache.clear()
+        _user_cache[user_id] = (now + _USER_CACHE_TTL_SECONDS, _snapshot_user(user))
+
     if not user.is_verified:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

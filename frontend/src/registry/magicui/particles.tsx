@@ -69,8 +69,12 @@ export function Particles({
     const container = containerRef.current;
     if (!canvas || !container) return;
 
-    const dpr = window.devicePixelRatio || 1;
+    const prefersReducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     ctxRef.current = canvas.getContext("2d");
+    const rgbPrefix = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, `;
 
     const createCircle = (): Circle => {
       const { w, h } = sizeRef.current;
@@ -112,7 +116,7 @@ export function Particles({
       ctx.translate(circle.translateX, circle.translateY);
       ctx.beginPath();
       ctx.arc(circle.x, circle.y, circle.size, 0, 2 * Math.PI);
-      ctx.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${circle.alpha})`;
+      ctx.fillStyle = `${rgbPrefix}${circle.alpha})`;
       ctx.fill();
       ctx.restore();
       if (!update) circlesRef.current.push(circle);
@@ -131,21 +135,23 @@ export function Particles({
     };
 
     const animate = () => {
+      if (document.hidden) {
+        rafRef.current = null;
+        return;
+      }
       const ctx = ctxRef.current;
       const { w, h } = sizeRef.current;
       if (ctx) {
         ctx.clearRect(0, 0, w, h);
-        circlesRef.current.forEach((circle, i) => {
-          const edgeDistances = [
+        for (let i = 0; i < circlesRef.current.length; i++) {
+          const circle = circlesRef.current[i];
+          const closestEdge = Math.min(
             circle.x + circle.translateX - circle.size,
             w - circle.x - circle.translateX - circle.size,
             circle.y + circle.translateY - circle.size,
-            h - circle.y - circle.translateY - circle.size,
-          ];
-          const closestEdge = Math.min(...edgeDistances);
-          const edgeFactor = Number(
-            remapValue(closestEdge, 0, 20, 0, 1).toFixed(2)
+            h - circle.y - circle.translateY - circle.size
           );
+          const edgeFactor = remapValue(closestEdge, 0, 20, 0, 1);
 
           if (edgeFactor > 1) {
             circle.alpha = Math.min(circle.targetAlpha, circle.alpha + 0.02);
@@ -164,20 +170,27 @@ export function Particles({
               circle.translateY) /
             ease;
 
-          drawCircle(circle, true);
-
           if (
             circle.x < -circle.size ||
             circle.x > w + circle.size ||
             circle.y < -circle.size ||
             circle.y > h + circle.size
           ) {
-            circlesRef.current.splice(i, 1);
-            drawCircle(createCircle());
+            const replacement = createCircle();
+            circlesRef.current[i] = replacement;
+            drawCircle(replacement, true);
+          } else {
+            drawCircle(circle, true);
           }
-        });
+        }
       }
       rafRef.current = window.requestAnimationFrame(animate);
+    };
+
+    const onVisibilityChange = () => {
+      if (!document.hidden && !prefersReducedMotion && rafRef.current === null) {
+        rafRef.current = window.requestAnimationFrame(animate);
+      }
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -196,10 +209,18 @@ export function Particles({
 
     resizeCanvas();
     initParticles();
-    rafRef.current = window.requestAnimationFrame(animate);
+    if (prefersReducedMotion) {
+      circlesRef.current.forEach((circle) => {
+        circle.alpha = circle.targetAlpha;
+        drawCircle(circle, true);
+      });
+    } else {
+      rafRef.current = window.requestAnimationFrame(animate);
+    }
 
     window.addEventListener("resize", resizeCanvas);
     window.addEventListener("pointermove", onPointerMove, { passive: true });
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       if (rafRef.current !== null) {
@@ -207,6 +228,7 @@ export function Particles({
       }
       window.removeEventListener("resize", resizeCanvas);
       window.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [ease, quantity, refresh, rgb, size, staticity, vx, vy]);
 

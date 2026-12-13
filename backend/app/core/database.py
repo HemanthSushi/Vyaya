@@ -28,8 +28,11 @@ if settings.DATABASE_URL.startswith("postgresql+asyncpg://"):
 
 engine = create_async_engine(
     settings.DATABASE_URL,
-    echo=settings.ENVIRONMENT == "development",
-    pool_pre_ping=True,
+    echo=False,
+    pool_pre_ping=False,
+    pool_recycle=240,
+    pool_size=10,
+    max_overflow=10,
     connect_args=connect_args,
 )
 

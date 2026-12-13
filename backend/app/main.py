@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response, status
@@ -14,6 +15,14 @@ from app.core.redis import close_redis_client, get_redis_client
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage startup and shutdown resources."""
+    try:
+        async def _warm_db() -> None:
+            async with AsyncSessionLocal() as session:
+                await session.execute(text("SELECT 1"))
+
+        await asyncio.gather(_warm_db(), _warm_db(), get_redis_client().ping())
+    except Exception:
+        pass
     yield
     await close_redis_client()
     await engine.dispose()

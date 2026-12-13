@@ -1,17 +1,146 @@
 # Vyaya — Minimalist Mobile Expense Tracker PWA
 
-Mobile-first personal expense and income tracker with dual-currency support (`INR` ↔ `USD` by default), immutable exchange-rate snapshots, and an iOS/Android-inspired PWA experience.
+**The rhythm of your money.**  
+Crafted by **Studio HS**, Vyaya is a mobile-first Progressive Web App (PWA) for personal expense and income tracking with dual-currency support (`INR ↔ USD` by default), immutable exchange-rate snapshots, iOS/Android-inspired bottom sheets, and editorial PDF statements.
+
+---
+
+## Tech Stack
+
+- **Frontend:** React 18, Vite 6, TypeScript, Tailwind CSS v4, Framer Motion, Vaul (bottom sheets), Recharts, Lucide React, React Hook Form + Zod, `input-otp`, TanStack Query v5, `vite-plugin-pwa`
+- **Backend:** Python 3.13, FastAPI, Pydantic v2, SQLAlchemy 2.0 (async + `asyncpg`), Alembic, `pwdlib` (Argon2id), `PyJWT`, `httpx`, ReportLab + Pillow (PDF generation)
+- **Database & Cache:** PostgreSQL (Supabase PgBouncer transaction pooler) + Redis (Upstash TLS)
+- **Exchange Rates:** Frankfurter API v1 (`https://api.frankfurter.dev/v1`), cached daily in Redis and persisted in PostgreSQL
+- **Deployment Targets:** Vercel (Frontend + `/api/*` first-party rewrite) + Render (Backend)
+
+---
 
 ## Monorepo Layout
 
-- `/backend` — FastAPI, SQLAlchemy 2.0 (async), Alembic, PostgreSQL (Supabase), Redis (Upstash), Argon2id (`pwdlib`), `PyJWT`
-- `/frontend` — React + Vite, TypeScript, Tailwind CSS v4, TanStack Query (optimistic UI), Vaul, Recharts, `input-otp`, `vite-plugin-pwa`
-- `render.yaml` — Render Blueprint for deploying `/backend`
-- `frontend/vercel.json` — Vercel SPA routing, security headers, and `/api/*` first-party proxy rewrite
+```text
+Vyaya/
+├── backend/
+│   ├── alembic/versions/          # 0001_initial_schema, 0002_add_account_balance, 0003_add_last_login
+│   ├── app/
+│   │   ├── api/
+│   │   │   ├── deps.py            # JWT extraction + 30s in-process user profile cache
+│   │   │   └── v1/                # auth, users, accounts, categories, currencies, transactions, analytics
+│   │   ├── assets/vyaya-logo.png  # Brand mark embedded in monthly PDF statements
+│   │   ├── core/                  # config, constants, database, redis, security, timezone
+│   │   ├── models/                # User, Account, Category, Transaction, ExchangeRate, enums
+│   │   ├── schemas/               # Pydantic v2 request/response schemas
+│   │   └── services/              # auth, otp, currency, transaction, analytics, pdf generation
+│   ├── scripts/seed_demo.py       # Idempotent demo user & 160-day dataset seeder
+│   └── tests/                     # pytest unit & async service tests
+├── frontend/
+│   ├── public/                    # Vyaya logo, PWA icons (192/512/apple-touch/favicon)
+│   └── src/
+│       ├── components/
+│       │   ├── analytics/         # SpendingChart (Recharts rounded bar chart + average line)
+│       │   ├── auth/              # AuthScreen, SignInForm, SignUpForm, OtpVerifyView, ForgotPasswordView
+│       │   ├── layout/            # AppShell, BottomNav (3-tab safe-area bar)
+│       │   ├── settings/          # ProfileDetailsSheet, CurrencySheet, AccountsSheet, CategoriesSheet, DeleteAccountSheet
+│       │   ├── transactions/      # TransactionSheet, NumericKeypad, AccountCategoryPicker, TransactionRow
+│       │   └── ui/                # Loader (3-bar pulse)
+│       ├── hooks/                 # useAuth, useTheme, useTransactions, useAnalytics, useMetaQueries, useSettingsMutations
+│       ├── lib/                   # api.ts (401 refresh lock), currency.ts, queryClient.ts
+│       ├── pages/                 # HomePage, AnalyticsPage, SettingsPage
+│       └── registry/magicui/      # AnimatedThemeToggler, NumberTicker, Particles, ShimmerButton
+├── render.yaml
+└── README.md
+```
+
+---
+
+## Frontend Architecture & Logic
+
+### 1. Authentication Experience (`frontend/src/components/auth/`)
+- **Centered Frosted Auth Shell (`AuthScreen.tsx`):** Displays the cropped `/vyaya-logo.png` crest, `"The rhythm of your money."` tagline, top-right `AnimatedThemeToggler`, `STUDIO HS` footer, and an animated Framer Motion segmented pill switching between **Sign In** and **Create Account**.
+- **Sign Up (`SignUpForm.tsx`):** Compact single-screen layout (no vertical scroll on mobile) collecting `fullname`, `username`, `email`, editable international `countryCode + mobileLocal`, and `password`.
+- **Sign In (`SignInForm.tsx`):** Accepts `username`, `email`, or `mobile_number` + `password`; unverified accounts automatically route to OTP verification (`ACCOUNT_NOT_VERIFIED`).
+- **6-Digit OTP Verification (`OtpVerifyView.tsx` & `ForgotPasswordView.tsx`):** Built with `input-otp` (`inputMode="numeric"`, `autoComplete="one-time-code"`), auto-submitting on the 6th digit, clearing and resetting on failed attempts, and enforcing a 60-second resend cooldown.
+
+### 2. Core Screens & Bottom Navigation (`AppShell.tsx`, `BottomNav.tsx`)
+Three-tab navigation (`Home`, `Analytics`, `Settings`) synced via URL hash (`#home`, `#analytics`, `#settings`) with custom monochrome SVG icons and `env(safe-area-inset-bottom)` iOS safe-area padding (`pb-safe`).
+
+- **Home Feed (`HomePage.tsx`):**
+  - High-whitespace hero header showing **Spent this week** with animated `NumberTicker` totals and a compact `+` action button.
+  - Chronological day-grouped feed (`Today`, `Yesterday`, weekday/date labels) displaying daily expense/income subtotals and dual-currency transaction rows (`TransactionRow.tsx` — category emoji, name, account + time or note, primary amount in green for income / black-white for expense, converted secondary amount underneath).
+- **Add / Edit Transaction Sheet (`TransactionSheet.tsx`):**
+  - Vaul bottom sheet with `Expense` / `Income` toggle, live dual-currency preview with one-tap currency swap button, and date/time + note inputs.
+  - **Custom Numeric Keypad (`NumericKeypad.tsx`):** Built with native `<button>` tiles (`0–9`, `.`, backspace) so the mobile OS keyboard stays closed while entering amounts.
+  - **Account → Category Picker (`AccountCategoryPicker.tsx`):** Inline selector pill opening a nested drawer to pick or quick-create accounts/categories.
+  - **Save CTA (`ShimmerButton`):** Triggers TanStack Query optimistic mutations.
+- **Analytics (`AnalyticsPage.tsx`, `SpendingChart.tsx`):**
+  - `Week` / `Month` / `Year` segmented control with `<` / `>` past-period browsing (`offset <= 0`).
+  - Recharts vertical bar chart with light/dark rounded background tracks and a horizontal dashed average reference line.
+  - Trend delta indicator vs. the prior matching elapsed period, dual-currency hero toggle, category breakdown list (entries count, primary & secondary totals), and top-right `...` sheet for downloading a **Monthly PDF Statement**.
+- **Settings (`SettingsPage.tsx`):**
+  - Top-right `AnimatedThemeToggler` (Light ↔ Dark with view-transition reveal).
+  - Profile summary card showing initials, verified badge, and **Last Login** date.
+  - Dedicated Vaul management sheets:
+    - **Profile details (`ProfileDetailsSheet.tsx`):** Update full name or change password (requires current password + a 6-digit email OTP before saving).
+    - **Currencies (`CurrencySheet.tsx`):** Configure distinct primary and secondary ISO currencies.
+    - **Accounts (`AccountsSheet.tsx`):** Create/edit/archive accounts with mandatory preset icon, name, and starting balance, displaying live computed `current_balance`.
+    - **Categories (`CategoriesSheet.tsx`):** Manage custom expense/income categories (user-chosen emoji without presets) and soft-archive unused ones.
+    - **Account Exit Actions:** **Sign Out**, password-confirmed **Delete Account (`DeleteAccountSheet.tsx`)**, and app version footer (`Vyaya v0.1.0` injected via Vite `__APP_VERSION__`).
+
+### 3. Frontend Performance & Client State Logic
+- **Zero-Waterfall Boot (`hooks/useAuth.tsx`):** Persists a non-sensitive `vyaya_user_hint` display snapshot in `localStorage` (`initialDataUpdatedAt: 0`). Returning users render `AppShell` immediately while `/auth/me`, `/transactions`, `/accounts`, and `/categories` execute in parallel at `t = 0`. Expired sessions automatically clear the hint and return to `AuthScreen`.
+- **Optimistic UI & Token Refresh (`hooks/useTransactions.ts`, `lib/api.ts`):**
+  - Create/update/delete transactions optimistically update `["transactions", "feed", tz]`, weekly spent totals, and day subtotals before the server responds, rolling back on error.
+  - `apiRequest` shares a single in-flight `refreshPromise` mutex when retrying `401` responses via `/auth/refresh`.
+- **Cache & Canvas Tuning (`lib/queryClient.ts`, `Particles.tsx`):** React Query uses a 2-minute `staleTime` and 10-minute `gcTime`; `Particles` caps DPR at `1.5`, uses lower particle count on mobile (`45` vs `75`), and pauses `requestAnimationFrame` when the tab is hidden or `prefers-reduced-motion` is enabled.
+
+---
+
+## Backend Architecture & Logic
+
+### 1. Authentication, OTP & Account Lifecycle (`api/v1/auth.py`, `api/v1/users.py`, `services/auth_service.py`, `services/otp_service.py`)
+- **Password Security (`core/security.py`):** Passwords are hashed using **Argon2id** (`pwdlib`).
+- **6-Digit Email OTPs (`services/otp_service.py`):**
+  - Generated with `secrets`, stored in Redis as HMAC-SHA256 digests (`vyaya:otp:{purpose}:{user_id}`) with 5-minute TTL, max 5 verification attempts, and 60-second resend cooldown.
+  - Supports **Brevo Transactional Email API** (`OTP_PROVIDER=brevo`) or **console** terminal logging (`OTP_PROVIDER=console`) for local dev.
+  - Used for **Sign Up verification** (`purpose="signup"`), **Forgot/Reset password** (`purpose="reset"`), and **Authenticated Password Change** (`POST /api/v1/users/me/password/send-otp` + `POST /api/v1/users/me/password`).
+- **Sessions & Cookies:** Short-lived JWT access cookies (`path=/`) + rotating Redis-backed refresh JWT cookies (`path=/api/v1/auth`), all marked `HttpOnly`, environment-aware `Secure`, and `SameSite`.
+- **Account Deletion (`POST /api/v1/users/me/delete`):** Verifies `current_password` against the DB Argon2id hash, revokes refresh/OTP Redis keys, deletes owned records in FK-safe order (`Transaction` → `Account` → `Category` → `User` since `transactions.category_id` uses `ON DELETE RESTRICT`), and clears auth cookies.
+
+### 2. Currency Snapshots & Analytics (`services/currency_service.py`, `services/transaction_service.py`, `services/analytics_service.py`)
+- **Dual-Currency Integrity:** Each transaction stores `base_amount`, `base_currency`, `converted_amount`, `secondary_currency`, and `exchange_rate_used` at creation/edit time so historical records never drift when exchange rates change.
+- **Rate Caching:** Fetches rates from Frankfurter v1 (`https://api.frankfurter.dev/v1`), caches in Redis (`24h` TTL) and persists daily records in `exchange_rates`, falling back to the latest stored DB rate if the external API is unavailable.
+- **Timezone-Aware Period Windows:** Uses `ZoneInfo` (`core/timezone.py`) for Mon–Sun local weeks, calendar months, and years, computing trend deltas against the equivalent elapsed window in the prior period.
+
+### 3. Monthly PDF Statements (`services/pdf_service.py`)
+- `GET /api/v1/analytics/export-pdf?year=YYYY&month=M&tz=...` builds an A4 ReportLab PDF featuring the Vyaya logo, account holder header, 4-card executive summary (Total Spent, Total Income, Net Flow, Entry Count), category breakdown table, paginated chronological ledger, and a `Vyaya by Studio HS` footer.
+
+### 4. Backend Performance & SQL Optimizations
+- **Connection Pool & Startup Warming (`core/database.py`, `main.py`):** Disables `pool_pre_ping` and noisy `echo` logging; configures `pool_size=10`, `max_overflow=10`, `pool_recycle=240`, `statement_cache_size=0` (for Supabase PgBouncer transaction pooling), and pre-warms PostgreSQL + Redis connections in `lifespan`.
+- **User Session Cache (`api/deps.py`):** Caches verified user snapshots in-process for 30s (`prime_user_cache` on login/refresh/reset, `invalidate_user_cache` on profile/password/delete updates).
+- **SQL-Side Aggregations:**
+  - `GET /accounts`: Computes all account balances (`initial_balance + net income - expense`) in a single `LEFT OUTER JOIN` + `SUM(CASE ...)` query.
+  - `GET /transactions`: Aggregates weekly totals via `GROUP BY`, loads `category` + `account` via `joinedload`, and computes `total_count` via `func.count().over()`.
+  - `GET /analytics`: Aggregates chart buckets, category totals, and previous-period totals in PostgreSQL `GROUP BY` queries using `timezone(tz, transacted_at)`.
+
+---
+
+## API Reference (`/api/v1`)
+
+| Domain | Endpoints |
+| :--- | :--- |
+| **Health** | `GET /health/live`, `GET /health/ready` |
+| **Auth** | `POST /auth/signup`, `POST /auth/verify-otp`, `POST /auth/resend-otp`, `POST /auth/signin`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/forgot-password`, `POST /auth/reset-password` |
+| **Users** | `PATCH /users/me`, `POST /users/me/password/send-otp`, `POST /users/me/password`, `POST /users/me/delete` |
+| **Accounts** | `GET /accounts`, `POST /accounts`, `PATCH /accounts/{account_id}`, `DELETE /accounts/{account_id}` |
+| **Categories** | `GET /categories`, `POST /categories`, `PATCH /categories/{category_id}`, `DELETE /categories/{category_id}` |
+| **Currencies** | `GET /currencies`, `GET /currencies/rate?from=INR&to=USD` |
+| **Transactions** | `GET /transactions?tz=...&limit=60&offset=0`, `POST /transactions`, `PATCH /transactions/{tx_id}`, `DELETE /transactions/{tx_id}` |
+| **Analytics** | `GET /analytics?period=week|month|year&offset=0&type=expense|income&tz=...`, `GET /analytics/export-pdf?year=YYYY&month=M&tz=...` |
+
+---
 
 ## Local Setup
 
-### Backend
+### 1. Backend
 ```bash
 cd backend
 python -m venv .venv
@@ -19,31 +148,45 @@ python -m venv .venv
 # macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
 cp .env.example .env
-# Set OTP_PROVIDER=console in .env for local terminal OTP logs without a Brevo API key
+# Set OTP_PROVIDER=console in .env for terminal OTP logs if not using a Brevo API key
 alembic upgrade head
-uvicorn app.main:app --reload
+uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-### Frontend
+### 2. Frontend
 ```bash
 cd frontend
 npm install
 cp .env.example .env
-npm run dev
+npm run dev -- --host 0.0.0.0 --port 5173
 ```
+
+### 3. Demo Account Seeder (Optional)
+Populate a verified demo account with 160 days of history (7–10 transactions every day across 4 accounts and all standard categories):
+```bash
+cd backend
+.venv/Scripts/python.exe -m scripts.seed_demo
+```
+- **Username:** `vyaya_demo` (or `demo@vyaya.app` / `+919876543210`)
+- **Password:** `VyayaDemo@2026`
+
+### 4. Tests & Build
+```bash
+# Backend unit & async service tests
+cd backend && .venv/Scripts/python.exe -m pytest -v
+
+# Frontend type-check & PWA production build
+cd frontend && npm run build
+```
+
+---
 
 ## Production Deployment (Render + Vercel)
 
 1. **Backend on Render:**
-   - Connect this repository to Render using `render.yaml`.
-   - Configure secrets in the Render dashboard:
-     - `DATABASE_URL` — Supabase PostgreSQL pooler URL (`postgresql+asyncpg://...`, port `6543`)
-     - `REDIS_URL` — Upstash Redis TLS URL (`rediss://...`)
-     - `BREVO_API_KEY` & `EMAIL_FROM`
-     - `CORS_ORIGINS` — your Vercel app URL (e.g. `https://vyaya.vercel.app`)
-   - Note: `render.yaml` runs `alembic upgrade head` via `preDeployCommand` and probes `/health/ready`.
-
+   - Connect the repository using `render.yaml` (`alembic upgrade head` runs in `preDeployCommand` and probes `/health/ready`).
+   - Set environment variables: `DATABASE_URL` (`postgresql+asyncpg://...`, port `6543` for Supabase transaction pooler), `REDIS_URL` (`rediss://...`), `JWT_SECRET_KEY`, `OTP_PROVIDER=brevo`, `BREVO_API_KEY`, `EMAIL_FROM`, and `CORS_ORIGINS`.
 2. **Frontend on Vercel:**
    - Set **Root Directory** to `frontend`.
-   - Update `frontend/vercel.json` destination `https://vyaya-api.onrender.com/api/:path*` to match your actual Render service hostname.
-   - Set Vercel environment variable `VITE_API_BASE_URL=/api/v1` so all API requests and `HttpOnly` JWT cookies remain first-party (iOS Safari ITP compatible).
+   - Update `frontend/vercel.json` destination (`https://vyaya-api.onrender.com/api/:path*`) to match your Render backend URL.
+   - Set `VITE_API_BASE_URL=/api/v1` so API requests and `HttpOnly` JWT cookies stay first-party across mobile browsers.

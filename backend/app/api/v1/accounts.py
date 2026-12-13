@@ -2,7 +2,7 @@ import uuid
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import asc, desc, select, update
+from sqlalchemy import asc, case, desc, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,26 +39,40 @@ def _amount_in_primary(
 async def _account_deltas(
     db: AsyncSession,
     user: User,
+    account_id: uuid.UUID | None = None,
 ) -> dict[uuid.UUID, Decimal]:
-    """Compute net (income - expense) per account in the user's primary currency."""
-    stmt = select(
-        Transaction.account_id,
-        Transaction.type,
-        Transaction.base_amount,
-        Transaction.base_currency,
-        Transaction.converted_amount,
-        Transaction.secondary_currency,
-    ).where(
+    """Compute net (income - expense) per account via SQL aggregation."""
+    filters = [
         Transaction.user_id == user.id,
         Transaction.account_id.is_not(None),
+    ]
+    if account_id is not None:
+        filters.append(Transaction.account_id == account_id)
+
+    stmt = (
+        select(
+            Transaction.account_id,
+            Transaction.type,
+            Transaction.base_currency,
+            Transaction.secondary_currency,
+            func.coalesce(func.sum(Transaction.base_amount), Decimal("0.00")),
+            func.coalesce(func.sum(Transaction.converted_amount), Decimal("0.00")),
+        )
+        .where(*filters)
+        .group_by(
+            Transaction.account_id,
+            Transaction.type,
+            Transaction.base_currency,
+            Transaction.secondary_currency,
+        )
     )
     rows = (await db.execute(stmt)).all()
     deltas: dict[uuid.UUID, Decimal] = {}
-    for acc_id, tx_type, base_amt, base_curr, conv_amt, sec_curr in rows:
+    for acc_id, tx_type, base_curr, sec_curr, sum_base, sum_conv in rows:
         if acc_id is None:
             continue
         amt = _amount_in_primary(
-            base_amt, base_curr, conv_amt, sec_curr, user.primary_currency
+            sum_base, base_curr, sum_conv, sec_curr, user.primary_currency
         )
         signed = amt if tx_type == TransactionType.INCOME else -amt
         deltas[acc_id] = deltas.get(acc_id, Decimal("0.00")) + signed
@@ -86,17 +100,42 @@ async def list_accounts(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> list[AccountResponse]:
-    """List active (non-archived) payment accounts with live computed balances."""
+    """List active (non-archived) payment accounts with live computed balances in one query."""
+    primary = current_user.primary_currency
+    resolved_amt = case(
+        (Transaction.base_currency == primary, Transaction.base_amount),
+        (Transaction.secondary_currency == primary, Transaction.converted_amount),
+        else_=Transaction.base_amount,
+    )
+    signed_amt = case(
+        (Transaction.type == TransactionType.INCOME, resolved_amt),
+        else_=-resolved_amt,
+    )
+    delta_subq = (
+        select(
+            Transaction.account_id.label("acc_id"),
+            func.coalesce(func.sum(signed_amt), Decimal("0.00")).label("delta"),
+        )
+        .where(
+            Transaction.user_id == current_user.id,
+            Transaction.account_id.is_not(None),
+        )
+        .group_by(Transaction.account_id)
+        .subquery()
+    )
     stmt = (
-        select(Account)
+        select(
+            Account,
+            func.coalesce(delta_subq.c.delta, Decimal("0.00")).label("delta"),
+        )
+        .outerjoin(delta_subq, Account.id == delta_subq.c.acc_id)
         .where(Account.user_id == current_user.id, Account.is_archived.is_(False))
         .order_by(desc(Account.is_default), asc(Account.created_at))
     )
-    accounts = list((await db.scalars(stmt)).all())
-    deltas = await _account_deltas(db, current_user)
+    rows = (await db.execute(stmt)).all()
     return [
-        _to_account_response(acc, deltas.get(acc.id, Decimal("0.00")))
-        for acc in accounts
+        _to_account_response(acc, Decimal(delta))
+        for acc, delta in rows
     ]
 
 
@@ -186,7 +225,7 @@ async def update_account(
         ) from exc
 
     await db.refresh(account)
-    deltas = await _account_deltas(db, current_user)
+    deltas = await _account_deltas(db, current_user, account_id=account.id)
     return _to_account_response(account, deltas.get(account.id, Decimal("0.00")))
 
 
