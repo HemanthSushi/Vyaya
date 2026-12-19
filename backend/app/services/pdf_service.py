@@ -12,6 +12,8 @@ from reportlab.lib.enums import TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
     HRFlowable,
     Image,
@@ -33,6 +35,33 @@ from app.services.currency_service import get_exchange_rate, quantize_amount
 from app.services.transaction_service import resolve_primary_secondary_amounts
 
 _LOGO_PATH = Path(__file__).resolve().parent.parent / "assets" / "vyaya-logo.png"
+_FONTS_DIR = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+_FONT_REGULAR_PATH = _FONTS_DIR / "DejaVuSans.ttf"
+_FONT_BOLD_PATH = _FONTS_DIR / "DejaVuSans-Bold.ttf"
+
+_PDF_FONT_REGULAR = "Helvetica"
+_PDF_FONT_BOLD = "Helvetica-Bold"
+
+
+def _ensure_pdf_fonts() -> tuple[str, str]:
+    """Register bundled Unicode TrueType fonts once so ₹ and Unicode text render cleanly."""
+    global _PDF_FONT_REGULAR, _PDF_FONT_BOLD
+    if _PDF_FONT_REGULAR == "VyayaSans":
+        return _PDF_FONT_REGULAR, _PDF_FONT_BOLD
+    if _FONT_REGULAR_PATH.exists() and _FONT_BOLD_PATH.exists():
+        registered = set(pdfmetrics.getRegisteredFontNames())
+        if "VyayaSans" not in registered:
+            pdfmetrics.registerFont(TTFont("VyayaSans", str(_FONT_REGULAR_PATH)))
+        if "VyayaSans-Bold" not in registered:
+            pdfmetrics.registerFont(TTFont("VyayaSans-Bold", str(_FONT_BOLD_PATH)))
+        pdfmetrics.registerFontFamily(
+            "VyayaSans",
+            normal="VyayaSans",
+            bold="VyayaSans-Bold",
+        )
+        _PDF_FONT_REGULAR = "VyayaSans"
+        _PDF_FONT_BOLD = "VyayaSans-Bold"
+    return _PDF_FONT_REGULAR, _PDF_FONT_BOLD
 
 _INK = colors.HexColor("#18181B")
 _MUTED = colors.HexColor("#71717A")
@@ -44,10 +73,10 @@ _EMERALD = colors.HexColor("#059669")
 
 
 def _pdf_safe_text(value: str | None) -> str:
-    """Strip non-Latin-1 characters (like emojis) so ReportLab Helvetica renders cleanly."""
+    """Normalize text for ReportLab Unicode fonts while preserving currency symbols & non-Latin text."""
     if not value:
         return ""
-    cleaned = value.encode("latin-1", "ignore").decode("latin-1")
+    cleaned = "".join(ch for ch in value if ch.isprintable() or ch.isspace())
     return " ".join(cleaned.split())
 
 
@@ -62,7 +91,8 @@ def _draw_footer(canvas, doc) -> None:
     canvas.setLineWidth(0.5)
     canvas.line(14 * mm, 13 * mm, A4[0] - 14 * mm, 13 * mm)
 
-    canvas.setFont("Helvetica", 7.5)
+    font_regular, _ = _ensure_pdf_fonts()
+    canvas.setFont(font_regular, 7.5)
     canvas.setFillColor(_SUBTLE)
     canvas.drawString(
         14 * mm,
@@ -109,11 +139,12 @@ async def build_monthly_pdf_statement(
         lambda: (0, Decimal("0.00"))
     )
 
+    font_regular, font_bold = _ensure_pdf_fonts()
     styles = getSampleStyleSheet()
     cell_style = ParagraphStyle(
         "LedgerCell",
         parent=styles["Normal"],
-        fontName="Helvetica",
+        fontName=font_regular,
         fontSize=8.5,
         leading=11,
         textColor=_INK,
@@ -127,7 +158,7 @@ async def build_monthly_pdf_statement(
         "LedgerRight",
         parent=cell_style,
         alignment=TA_RIGHT,
-        fontName="Helvetica-Bold",
+        fontName=font_bold,
     )
     cell_right_income = ParagraphStyle(
         "LedgerRightIncome",
@@ -208,7 +239,7 @@ async def build_monthly_pdf_statement(
                         "TypeTag",
                         parent=cell_style,
                         textColor=_EMERALD if is_income else _MUTED,
-                        fontName="Helvetica-Bold" if is_income else "Helvetica",
+                        fontName=font_bold if is_income else font_regular,
                     ),
                 ),
                 Paragraph(
@@ -242,7 +273,7 @@ async def build_monthly_pdf_statement(
     title_style = ParagraphStyle(
         "BrandTitle",
         parent=styles["Heading1"],
-        fontName="Helvetica-Bold",
+        fontName=font_bold,
         fontSize=15,
         leading=18,
         textColor=_INK,
@@ -251,7 +282,7 @@ async def build_monthly_pdf_statement(
     sub_style = ParagraphStyle(
         "BrandSub",
         parent=styles["Normal"],
-        fontName="Helvetica",
+        fontName=font_regular,
         fontSize=8.5,
         leading=12,
         textColor=_MUTED,
@@ -260,7 +291,7 @@ async def build_monthly_pdf_statement(
         "MetaRightTitle",
         parent=styles["Normal"],
         alignment=TA_RIGHT,
-        fontName="Helvetica-Bold",
+        fontName=font_bold,
         fontSize=11,
         leading=14,
         textColor=_INK,
@@ -317,7 +348,7 @@ async def build_monthly_pdf_statement(
     card_label = ParagraphStyle(
         "CardLabel",
         parent=styles["Normal"],
-        fontName="Helvetica-Bold",
+        fontName=font_bold,
         fontSize=7,
         leading=9,
         textColor=_MUTED,
@@ -326,7 +357,7 @@ async def build_monthly_pdf_statement(
     card_val = ParagraphStyle(
         "CardValue",
         parent=styles["Normal"],
-        fontName="Helvetica-Bold",
+        fontName=font_bold,
         fontSize=11.5,
         leading=15,
         textColor=_INK,
@@ -339,7 +370,7 @@ async def build_monthly_pdf_statement(
     card_sub = ParagraphStyle(
         "CardSub",
         parent=styles["Normal"],
-        fontName="Helvetica",
+        fontName=font_regular,
         fontSize=7.5,
         leading=10,
         textColor=_SUBTLE,
@@ -424,7 +455,7 @@ async def build_monthly_pdf_statement(
     section_heading = ParagraphStyle(
         "SectionHeading",
         parent=styles["Normal"],
-        fontName="Helvetica-Bold",
+        fontName=font_bold,
         fontSize=8,
         leading=10,
         textColor=_MUTED,
@@ -463,7 +494,7 @@ async def build_monthly_pdf_statement(
                 [
                     ("BACKGROUND", (0, 0), (-1, 0), _HEADER_BG),
                     ("TEXTCOLOR", (0, 0), (-1, 0), _MUTED),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTNAME", (0, 0), (-1, 0), font_bold),
                     ("FONTSIZE", (0, 0), (-1, 0), 7.5),
                     ("ALIGN", (3, 0), (3, -1), "RIGHT"),
                     ("LINEBELOW", (0, 0), (-1, 0), 0.75, _BORDER),

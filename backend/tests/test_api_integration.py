@@ -1040,10 +1040,13 @@ async def test_archived_items_in_history_and_decimal_boundaries(
 
 
 def test_pdf_rupee_and_non_latin_glyph_preservation() -> None:
-    from app.services.pdf_service import _pdf_safe_text
+    from app.services.pdf_service import _ensure_pdf_fonts, _pdf_safe_text
 
     # Risk 11: _pdf_safe_text should NOT silently erase ₹ or non-Latin user names!
     rendered = _pdf_safe_text("హేమంత్ ₹500")
     assert "₹" in rendered or "500" in rendered and len(rendered) > len("500"), (
         f"Risk 11 bug: _pdf_safe_text stripped non-Latin name & ₹ symbol -> {rendered!r}"
     )
+    assert rendered == "హేమంత్ ₹500"
+    regular, bold = _ensure_pdf_fonts()
+    assert regular == "VyayaSans" and bold == "VyayaSans-Bold"
