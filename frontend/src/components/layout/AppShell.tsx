@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { AnalyticsPage } from "@/pages/AnalyticsPage";
+import Loader from "@/components/ui/Loader";
 import { HomePage } from "@/pages/HomePage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { BottomNav, type AppTab } from "./BottomNav";
+
+const AnalyticsPage = lazy(() =>
+  import("@/pages/AnalyticsPage").then((m) => ({ default: m.AnalyticsPage }))
+);
 
 function readInitialTab(): AppTab {
   const hash = window.location.hash.replace("#", "");
@@ -38,7 +42,11 @@ export function AppShell() {
           transition={{ duration: 0.14, ease: "easeOut" }}
         >
           {activeTab === "home" && <HomePage />}
-          {activeTab === "analytics" && <AnalyticsPage />}
+          {activeTab === "analytics" && (
+            <Suspense fallback={<Loader className="h-64 w-full" />}>
+              <AnalyticsPage />
+            </Suspense>
+          )}
           {activeTab === "settings" && <SettingsPage />}
         </motion.div>
       </AnimatePresence>
