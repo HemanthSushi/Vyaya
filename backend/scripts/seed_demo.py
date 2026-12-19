@@ -6,6 +6,7 @@ Usage (from /backend):
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import random
 from datetime import UTC, date, datetime, time, timedelta
@@ -14,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, or_, select
 
+from app.core.config import settings
 from app.core.constants import STANDARD_CATEGORIES
 from app.core.database import AsyncSessionLocal, engine
 from app.core.security import hash_password
@@ -92,7 +94,12 @@ def _quantize(val: Decimal, places: int) -> Decimal:
     return val.quantize(Decimal(fmt), rounding=ROUND_HALF_UP)
 
 
-async def seed_demo_account() -> dict[str, int | str]:
+async def seed_demo_account(*, allow_production: bool = False) -> dict[str, int | str]:
+    if settings.is_production and not allow_production:
+        raise RuntimeError(
+            "Refusing to seed demo credentials into a production database without --allow-production."
+        )
+
     rng = random.Random(20261213)
     now_local = datetime.now(DEMO_TZ)
     today_local = now_local.date()
@@ -303,8 +310,15 @@ async def seed_demo_account() -> dict[str, int | str]:
 
 
 async def _main() -> None:
+    parser = argparse.ArgumentParser(description="Seed local/dev Vyaya demo account.")
+    parser.add_argument(
+        "--allow-production",
+        action="store_true",
+        help="Explicitly override the production environment safety block.",
+    )
+    args = parser.parse_args()
     try:
-        summary = await seed_demo_account()
+        summary = await seed_demo_account(allow_production=args.allow_production)
         print("Seeded Vyaya demo account:")
         for key, val in summary.items():
             print(f"  {key}: {val}")

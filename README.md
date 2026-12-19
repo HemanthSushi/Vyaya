@@ -99,11 +99,11 @@ Three-tab navigation (`Home`, `Analytics`, `Settings`) synced via URL hash (`#ho
 ### 1. Authentication, OTP & Account Lifecycle (`api/v1/auth.py`, `api/v1/users.py`, `services/auth_service.py`, `services/otp_service.py`)
 - **Password Security (`core/security.py`):** Passwords are hashed using **Argon2id** (`pwdlib`).
 - **6-Digit Email OTPs (`services/otp_service.py`):**
-  - Generated with `secrets`, stored in Redis as HMAC-SHA256 digests (`vyaya:otp:{purpose}:{user_id}`) with 5-minute TTL, max 5 verification attempts, and 60-second resend cooldown.
+  - Generated with `secrets`, stored in Redis as HMAC-SHA256 digests (`vyaya:otp:{user_id}` for signup and `vyaya:pwd_reset:{user_id}` for reset) with 5-minute TTL, max 5 verification attempts, and 60-second resend cooldown.
   - Supports **Brevo Transactional Email API** (`OTP_PROVIDER=brevo`) or **console** terminal logging (`OTP_PROVIDER=console`) for local dev.
   - Used for **Sign Up verification** (`purpose="signup"`), **Forgot/Reset password** (`purpose="reset"`), and **Authenticated Password Change** (`POST /api/v1/users/me/password/send-otp` + `POST /api/v1/users/me/password`).
 - **Sessions & Cookies:** Short-lived JWT access cookies (`path=/`) + rotating Redis-backed refresh JWT cookies (`path=/api/v1/auth`), all marked `HttpOnly`, environment-aware `Secure`, and `SameSite`.
-- **Account Deletion (`POST /api/v1/users/me/delete`):** Verifies `current_password` against the DB Argon2id hash, revokes refresh/OTP Redis keys, deletes owned records in FK-safe order (`Transaction` → `Account` → `Category` → `User` since `transactions.category_id` uses `ON DELETE RESTRICT`), and clears auth cookies.
+- **Account Deletion (`POST /api/v1/users/me/delete`):** Verifies `current_password` against the DB Argon2id hash, clears refresh tokens plus all signup/reset OTP Redis keys and shared user cache, deletes owned records in FK-safe order (`Transaction` → `Account` → `Category` → `User` since `transactions.category_id` uses `ON DELETE RESTRICT`), and clears auth cookies.
 
 ### 2. Currency Snapshots & Analytics (`services/currency_service.py`, `services/transaction_service.py`, `services/analytics_service.py`)
 - **Dual-Currency Integrity:** Each transaction stores `base_amount`, `base_currency`, `converted_amount`, `secondary_currency`, and `exchange_rate_used` at creation/edit time so historical records never drift when exchange rates change.
@@ -115,7 +115,7 @@ Three-tab navigation (`Home`, `Analytics`, `Settings`) synced via URL hash (`#ho
 
 ### 4. Backend Performance & SQL Optimizations
 - **Connection Pool & Startup Warming (`core/database.py`, `main.py`):** Disables `pool_pre_ping` and noisy `echo` logging; configures `pool_size=10`, `max_overflow=10`, `pool_recycle=240`, `statement_cache_size=0` (for Supabase PgBouncer transaction pooling), and pre-warms PostgreSQL + Redis connections in `lifespan`.
-- **User Session Cache (`api/deps.py`):** Caches verified user snapshots in-process for 30s (`prime_user_cache` on login/refresh/reset, `invalidate_user_cache` on profile/password/delete updates).
+- **User Session Cache (`api/deps.py`):** Caches verified user snapshots in shared Redis (`vyaya:user_cache:{user_id}`, 30s TTL) with `token_version` enforcement and deletion tombstones across all worker processes.
 - **SQL-Side Aggregations:**
   - `GET /accounts`: Computes all account balances (`initial_balance + net income - expense`) in a single `LEFT OUTER JOIN` + `SUM(CASE ...)` query.
   - `GET /transactions`: Aggregates weekly totals via `GROUP BY`, loads `category` + `account` via `joinedload`, and computes `total_count` via `func.count().over()`.
@@ -127,7 +127,7 @@ Three-tab navigation (`Home`, `Analytics`, `Settings`) synced via URL hash (`#ho
 
 | Domain | Endpoints |
 | :--- | :--- |
-| **Health** | `GET /health/live`, `GET /health/ready` |
+| **Health** | `GET /health`, `GET /health/ready` |
 | **Auth** | `POST /auth/signup`, `POST /auth/verify-otp`, `POST /auth/resend-otp`, `POST /auth/signin`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/forgot-password`, `POST /auth/reset-password` |
 | **Users** | `PATCH /users/me`, `POST /users/me/password/send-otp`, `POST /users/me/password`, `POST /users/me/delete` |
 | **Accounts** | `GET /accounts`, `POST /accounts`, `PATCH /accounts/{account_id}`, `DELETE /accounts/{account_id}` |
@@ -161,14 +161,14 @@ cp .env.example .env
 npm run dev -- --host 0.0.0.0 --port 5173
 ```
 
-### 3. Demo Account Seeder (Optional)
-Populate a verified demo account with 160 days of history (7–10 transactions every day across 4 accounts and all standard categories):
+### 3. Demo Account Seeder (Development Only)
+Populate a local/dev demo account with 160 days of history (7–10 transactions every day across 4 accounts and all standard categories). Refuses to run when `ENVIRONMENT=production` unless explicitly overridden with `--allow-production`:
 ```bash
 cd backend
 .venv/Scripts/python.exe -m scripts.seed_demo
 ```
 - **Username:** `vyaya_demo` (or `demo@vyaya.app` / `+919876543210`)
-- **Password:** `VyayaDemo@2026`
+- **Password:** `VyayaDemo@2026` *(development seed only — remove or rotate before public production use)*
 
 ### 4. Tests & Build
 ```bash

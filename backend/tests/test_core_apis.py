@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi import HTTPException
 
+from app.core.config import settings
 from app.core.timezone import resolve_timezone
 from app.models.enums import TransactionType
 from app.services.analytics_service import _period_windows
@@ -123,3 +124,12 @@ async def test_build_monthly_pdf_statement_with_ampersand_and_logo() -> None:
     assert filename == "vyaya-statement-2026-12.pdf"
     assert pdf_bytes.startswith(b"%PDF-")
     assert len(pdf_bytes) > 2000
+
+
+@pytest.mark.asyncio
+async def test_seed_demo_refuses_production_without_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.seed_demo import seed_demo_account
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    with pytest.raises(RuntimeError, match="production"):
+        await seed_demo_account()
