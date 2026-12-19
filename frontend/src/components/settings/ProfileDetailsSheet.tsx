@@ -36,6 +36,22 @@ export function ProfileDetailsSheet({
   onOpenChange,
 }: ProfileDetailsSheetProps) {
   const { user } = useAuth();
+  return (
+    <Drawer.Root open={open} onOpenChange={onOpenChange}>
+      <Drawer.Portal>
+        <Drawer.Overlay className="fixed inset-0 z-40 bg-black/35 backdrop-blur-[1px] dark:bg-black/60" />
+        <Drawer.Content className="fixed bottom-0 left-1/2 z-50 flex max-h-[86dvh] w-full max-w-md -translate-x-1/2 flex-col rounded-t-[28px] bg-white px-5 pt-3 pb-safe outline-none dark:bg-zinc-950">
+          <ProfileDetailsSheetBody
+            key={`${open ? "open" : "closed"}-${user?.id ?? ""}-${user?.fullname ?? ""}`}
+          />
+        </Drawer.Content>
+      </Drawer.Portal>
+    </Drawer.Root>
+  );
+}
+
+function ProfileDetailsSheetBody() {
+  const { user } = useAuth();
   const updateProfile = useUpdateProfile();
   const sendPasswordOtp = useSendPasswordOtp();
   const changePassword = useChangePassword();
@@ -53,21 +69,6 @@ export function ProfileDetailsSheet({
   const [resendCooldown, setResendCooldown] = useState(0);
   const [passwordSaved, setPasswordSaved] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (open && user) {
-      setFullname(user.fullname);
-      setNameSaved(false);
-      setNameError(null);
-      setCurrentPassword("");
-      setNewPassword("");
-      setOtpStep(false);
-      setOtp("");
-      setResendCooldown(0);
-      setPasswordSaved(false);
-      setPasswordError(null);
-    }
-  }, [open, user]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -165,20 +166,17 @@ export function ProfileDetailsSheet({
     }
   };
 
-  return (
-    <Drawer.Root open={open} onOpenChange={onOpenChange}>
-      <Drawer.Portal>
-        <Drawer.Overlay className="fixed inset-0 z-40 bg-black/35 backdrop-blur-[1px] dark:bg-black/60" />
-        <Drawer.Content className="fixed bottom-0 left-1/2 z-50 flex max-h-[86dvh] w-full max-w-md -translate-x-1/2 flex-col rounded-t-[28px] bg-white px-5 pt-3 pb-safe outline-none dark:bg-zinc-950">
-          <Drawer.Handle className="mx-auto mb-4 h-1 w-10 shrink-0 rounded-full bg-neutral-200 dark:bg-zinc-800" />
-          <Drawer.Title className="text-lg font-bold tracking-tight text-neutral-950 dark:text-zinc-50">
-            Profile details
-          </Drawer.Title>
-          <p className="mt-1 text-xs text-neutral-500 dark:text-zinc-400">
-            @{user?.username} · {user?.email} · {user?.mobile_number}
-          </p>
+    return (
+      <>
+        <Drawer.Handle className="mx-auto mb-4 h-1 w-10 shrink-0 rounded-full bg-neutral-200 dark:bg-zinc-800" />
+        <Drawer.Title className="text-lg font-bold tracking-tight text-neutral-950 dark:text-zinc-50">
+          Profile details
+        </Drawer.Title>
+        <p className="mt-1 text-xs text-neutral-500 dark:text-zinc-400">
+          @{user?.username} · {user?.email} · {user?.mobile_number}
+        </p>
 
-          <div className="mt-5 space-y-5 overflow-y-auto pb-4">
+        <div className="mt-5 space-y-5 overflow-y-auto pb-4">
             {/* Edit Full Name */}
             <div className="space-y-2.5 rounded-3xl bg-[#F5F5F7] p-4 dark:bg-zinc-900">
               <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-400 dark:text-zinc-500">
@@ -387,8 +385,6 @@ export function ProfileDetailsSheet({
               )}
             </div>
           </div>
-        </Drawer.Content>
-      </Drawer.Portal>
-    </Drawer.Root>
-  );
-}
+      </>
+    );
+  }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Drawer } from "vaul";
 import {
   ArrowDown,
@@ -47,21 +47,20 @@ export function AnalyticsPage() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   const currentYear = new Date().getFullYear();
-  const [exportYear, setExportYear] = useState(currentYear);
-  const [exportMonthNum, setExportMonthNum] = useState(
-    () => new Date().getMonth() + 1
-  );
+  const currentMonth = new Date().getMonth() + 1;
+  const [customExport, setCustomExport] = useState<{
+    year?: number;
+    month?: number;
+  } | null>(null);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
 
   const { data, isLoading, isError } = useAnalytics(period, offset);
 
-  useEffect(() => {
-    if (data?.active_year && data?.active_month) {
-      setExportYear(data.active_year);
-      setExportMonthNum(data.active_month);
-    }
-  }, [data?.active_year, data?.active_month]);
+  const exportYear =
+    customExport?.year ?? data?.active_year ?? currentYear;
+  const exportMonthNum =
+    customExport?.month ?? data?.active_month ?? currentMonth;
 
   const primaryCurrency = data?.primary_currency ?? user?.primary_currency ?? "INR";
   const secondaryCurrency =
@@ -82,6 +81,7 @@ export function AnalyticsPage() {
   const handleSelectPeriod = (nextPeriod: AnalyticsPeriod) => {
     setPeriod(nextPeriod);
     setOffset(0);
+    setCustomExport(null);
   };
 
   const handleDownloadPdf = async () => {
@@ -303,7 +303,12 @@ export function AnalyticsPage() {
                 <div className="grid grid-cols-[1fr_auto] gap-2">
                   <select
                     value={exportMonthNum}
-                    onChange={(e) => setExportMonthNum(Number(e.target.value))}
+                    onChange={(e) =>
+                      setCustomExport({
+                        year: exportYear,
+                        month: Number(e.target.value),
+                      })
+                    }
                     aria-label="Statement month"
                     className="h-11 min-w-0 w-full rounded-2xl bg-white px-3.5 text-sm font-medium text-neutral-950 focus:outline-none focus:ring-2 focus:ring-neutral-950 dark:bg-zinc-800 dark:text-zinc-50 dark:focus:ring-zinc-100"
                   >
@@ -316,7 +321,12 @@ export function AnalyticsPage() {
 
                   <select
                     value={exportYear}
-                    onChange={(e) => setExportYear(Number(e.target.value))}
+                    onChange={(e) =>
+                      setCustomExport({
+                        year: Number(e.target.value),
+                        month: exportMonthNum,
+                      })
+                    }
                     aria-label="Statement year"
                     className="h-11 w-24 rounded-2xl bg-white px-3 text-sm font-medium text-neutral-950 focus:outline-none focus:ring-2 focus:ring-neutral-950 dark:bg-zinc-800 dark:text-zinc-50 dark:focus:ring-zinc-100"
                   >

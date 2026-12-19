@@ -10,7 +10,7 @@ os.environ["JWT_SECRET_KEY"] = "qa-local-disposable-jwt-secret-key-32-chars"
 os.environ["EMAIL_FROM"] = "Vyaya QA <qa@localhost.local>"
 os.environ["CORS_ORIGINS"] = '["http://localhost:5173","http://127.0.0.1:5173"]'
 
-from app.core.config import settings  # noqa: E402
+from app.core.config import settings
 
 assert "supabase" not in settings.DATABASE_URL.lower(), "Refusing remote DB in tests"
 assert "upstash" not in settings.REDIS_URL.lower(), "Refusing remote Redis in tests"

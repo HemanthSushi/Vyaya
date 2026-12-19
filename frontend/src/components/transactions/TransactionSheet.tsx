@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Drawer } from "vaul";
 import { ChevronDown, RefreshCw, Trash2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
@@ -79,6 +79,31 @@ export function TransactionSheet({
   editingTransaction,
   onSaveError,
 }: TransactionSheetProps) {
+  return (
+    <Drawer.Root open={open} onOpenChange={onOpenChange}>
+      <Drawer.Portal>
+        <Drawer.Overlay className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[1px] dark:bg-black/60" />
+        <Drawer.Content className="fixed bottom-0 left-1/2 z-50 flex h-[92dvh] w-full max-w-md -translate-x-1/2 flex-col justify-between rounded-t-[28px] bg-white pt-4 outline-none dark:bg-zinc-950">
+          <Drawer.Title className="sr-only">
+            {editingTransaction ? "Edit transaction" : "Add transaction"}
+          </Drawer.Title>
+          <TransactionSheetBody
+            key={`${open ? "open" : "closed"}-${editingTransaction?.id ?? "new"}`}
+            onOpenChange={onOpenChange}
+            editingTransaction={editingTransaction}
+            onSaveError={onSaveError}
+          />
+        </Drawer.Content>
+      </Drawer.Portal>
+    </Drawer.Root>
+  );
+}
+
+function TransactionSheetBody({
+  onOpenChange,
+  editingTransaction,
+  onSaveError,
+}: Omit<TransactionSheetProps, "open">) {
   const { user } = useAuth();
   const primaryCurrency = user?.primary_currency ?? "INR";
   const secondaryCurrency = user?.secondary_currency ?? "USD";
@@ -90,14 +115,37 @@ export function TransactionSheet({
   const updateTx = useUpdateTransaction();
   const deleteTx = useDeleteTransaction();
 
-  const [txType, setTxType] = useState<TransactionType>("expense");
-  const [amountStr, setAmountStr] = useState("0");
-  const [inputCurrency, setInputCurrency] = useState(primaryCurrency);
-  const [accountId, setAccountId] = useState<string | null>(null);
-  const [categoryId, setCategoryId] = useState<string>("");
-  const [note, setNote] = useState("");
+  const [txType, setTxType] = useState<TransactionType>(
+    editingTransaction?.type ?? "expense"
+  );
+  const [amountStr, setAmountStr] = useState(() =>
+    editingTransaction
+      ? formatAmountStringForEdit(editingTransaction.base_amount)
+      : "0"
+  );
+  const [inputCurrency, setInputCurrency] = useState(
+    editingTransaction?.base_currency ?? primaryCurrency
+  );
+  const [accountId, setAccountId] = useState<string | null>(
+    () =>
+      editingTransaction
+        ? editingTransaction.account_id
+        : (accounts.find((a) => a.is_default)?.id ?? null)
+  );
+  const [hasSelectedAccount, setHasSelectedAccount] = useState(
+    Boolean(editingTransaction)
+  );
+  const [categoryId, setCategoryId] = useState<string>(
+    () =>
+      editingTransaction?.category_id ??
+      allCategories.find((c) => c.type === "expense")?.id ??
+      ""
+  );
+  const [note, setNote] = useState(editingTransaction?.note ?? "");
   const [dateTimeLocal, setDateTimeLocal] = useState(() =>
-    toLocalDateTimeInput(new Date())
+    toLocalDateTimeInput(
+      editingTransaction ? new Date(editingTransaction.transacted_at) : new Date()
+    )
   );
   const [showPicker, setShowPicker] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -108,50 +156,14 @@ export function TransactionSheet({
     [allCategories, txType]
   );
 
-  useEffect(() => {
-    submitLockRef.current = false;
-    if (!open) {
-      setShowPicker(false);
-      setConfirmDelete(false);
-      return;
-    }
+  const effectiveAccountId =
+    !hasSelectedAccount && !editingTransaction && accountId === null
+      ? (accounts.find((a) => a.is_default)?.id ?? null)
+      : accountId;
 
-    if (editingTransaction) {
-      setTxType(editingTransaction.type);
-      setAmountStr(formatAmountStringForEdit(editingTransaction.base_amount));
-      setInputCurrency(editingTransaction.base_currency);
-      setAccountId(editingTransaction.account_id);
-      setCategoryId(editingTransaction.category_id);
-      setNote(editingTransaction.note ?? "");
-      setDateTimeLocal(
-        toLocalDateTimeInput(new Date(editingTransaction.transacted_at))
-      );
-    } else {
-      const defaultAcc = accounts.find((a) => a.is_default) ?? null;
-      const defaultCat = allCategories.find((c) => c.type === "expense");
-      setTxType("expense");
-      setAmountStr("0");
-      setInputCurrency(primaryCurrency);
-      setAccountId(defaultAcc?.id ?? null);
-      setCategoryId(defaultCat?.id ?? "");
-      setNote("");
-      setDateTimeLocal(toLocalDateTimeInput(new Date()));
-    }
-  }, [
-    open,
-    editingTransaction,
-    accounts,
-    allCategories,
-    primaryCurrency,
-  ]);
-
-  useEffect(() => {
-    if (!open || filteredCategories.length === 0) return;
-    const stillValid = filteredCategories.some((c) => c.id === categoryId);
-    if (!stillValid) {
-      setCategoryId(filteredCategories[0].id);
-    }
-  }, [open, filteredCategories, categoryId]);
+  const effectiveCategoryId = filteredCategories.some((c) => c.id === categoryId)
+    ? categoryId
+    : (filteredCategories[0]?.id ?? "");
 
   const targetCurrency =
     inputCurrency === primaryCurrency ? secondaryCurrency : primaryCurrency;
@@ -164,10 +176,10 @@ export function TransactionSheet({
     : "0.00";
 
   const selectedAccount =
-    accounts.find((a) => a.id === accountId) ?? null;
+    accounts.find((a) => a.id === effectiveAccountId) ?? null;
   const selectedCategory =
-    filteredCategories.find((c) => c.id === categoryId) ??
-    allCategories.find((c) => c.id === categoryId) ??
+    filteredCategories.find((c) => c.id === effectiveCategoryId) ??
+    allCategories.find((c) => c.id === effectiveCategoryId) ??
     null;
 
   const handleToggleType = () => {
@@ -210,8 +222,8 @@ export function TransactionSheet({
           id: editingTransaction.id,
           type: txType,
           category_id: selectedCategory.id,
-          account_id: accountId,
-          clear_account: accountId === null,
+          account_id: effectiveAccountId,
+          clear_account: effectiveAccountId === null,
           base_amount: normalizedBaseAmount,
           base_currency: inputCurrency,
           secondary_currency: targetCurrency,
@@ -242,7 +254,7 @@ export function TransactionSheet({
         {
           type: txType,
           category_id: selectedCategory.id,
-          account_id: accountId,
+          account_id: effectiveAccountId,
           base_amount: normalizedBaseAmount,
           base_currency: inputCurrency,
           secondary_currency: targetCurrency,
@@ -288,28 +300,24 @@ export function TransactionSheet({
     !updateTx.isPending;
 
   return (
-    <Drawer.Root open={open} onOpenChange={onOpenChange}>
-      <Drawer.Portal>
-        <Drawer.Overlay className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[1px] dark:bg-black/60" />
-        <Drawer.Content className="fixed bottom-0 left-1/2 z-50 flex h-[92dvh] w-full max-w-md -translate-x-1/2 flex-col justify-between rounded-t-[28px] bg-white pt-4 outline-none dark:bg-zinc-950">
-          <Drawer.Title className="sr-only">
-            {editingTransaction ? "Edit transaction" : "Add transaction"}
-          </Drawer.Title>
-
-          {showPicker ? (
-            <div className="px-5 pb-safe">
-              <AccountCategoryPicker
-                accounts={accounts}
-                categories={filteredCategories}
-                selectedAccountId={accountId}
-                selectedCategoryId={categoryId}
-                onSelectAccount={setAccountId}
-                onSelectCategory={setCategoryId}
-                onClose={() => setShowPicker(false)}
-              />
-            </div>
-          ) : (
-            <>
+    <>
+      {showPicker ? (
+        <div className="px-5 pb-safe">
+          <AccountCategoryPicker
+            accounts={accounts}
+            categories={filteredCategories}
+            selectedAccountId={effectiveAccountId}
+            selectedCategoryId={effectiveCategoryId}
+            onSelectAccount={(nextId) => {
+              setHasSelectedAccount(true);
+              setAccountId(nextId);
+            }}
+            onSelectCategory={setCategoryId}
+            onClose={() => setShowPicker(false)}
+          />
+        </div>
+      ) : (
+        <>
               {/* Top Header: Cancel | Expense/Income | Delete (edit) */}
               <header className="flex items-center justify-between px-5 pt-1">
                 <button
@@ -450,8 +458,6 @@ export function TransactionSheet({
               </div>
             </>
           )}
-        </Drawer.Content>
-      </Drawer.Portal>
-    </Drawer.Root>
+    </>
   );
 }

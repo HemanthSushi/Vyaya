@@ -49,7 +49,7 @@ def generate_otp() -> str:
 
 def hash_otp(user_id: uuid.UUID | str, otp: str) -> str:
     """Create an HMAC-SHA256 digest of the OTP bound to the user ID."""
-    message = f"{user_id}:{otp}".encode("utf-8")
+    message = f"{user_id}:{otp}".encode()
     key = settings.JWT_SECRET_KEY.encode("utf-8")
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 

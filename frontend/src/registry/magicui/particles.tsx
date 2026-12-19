@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 interface ParticlesProps {
   className?: string;
@@ -56,13 +56,7 @@ export function Particles({
   const mouseRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const sizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const rafRef = useRef<number | null>(null);
-  const [rgb, setRgb] = useState<[number, number, number]>(() =>
-    hexToRgb(color)
-  );
-
-  useEffect(() => {
-    setRgb(hexToRgb(color));
-  }, [color]);
+  const rgb = useMemo(() => hexToRgb(color), [color]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

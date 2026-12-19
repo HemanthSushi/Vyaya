@@ -1,17 +1,21 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from redis.exceptions import RedisError
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.v1 import api_router
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, engine
 from app.core.redis import close_redis_client, get_redis_client
 
+logger = logging.getLogger(__name__)
 _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
@@ -36,8 +40,8 @@ async def lifespan(app: FastAPI):
                 await session.execute(text("SELECT 1"))
 
         await asyncio.gather(_warm_db(), _warm_db(), get_redis_client().ping())
-    except Exception:
-        pass
+    except (SQLAlchemyError, RedisError, OSError) as exc:
+        logger.warning("Startup resource warmup failed cleanly: %s", exc)
     yield
     await close_redis_client()
     await engine.dispose()
@@ -115,14 +119,14 @@ def create_app() -> FastAPI:
             async with AsyncSessionLocal() as session:
                 await session.execute(text("SELECT 1"))
             checks["database"] = "ok"
-        except Exception:
+        except (SQLAlchemyError, OSError):
             checks["database"] = "error"
 
         try:
             redis = get_redis_client()
             await redis.ping()
             checks["redis"] = "ok"
-        except Exception:
+        except (RedisError, OSError):
             checks["redis"] = "error"
 
         healthy = all(val == "ok" for val in checks.values())

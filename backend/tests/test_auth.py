@@ -123,7 +123,9 @@ async def test_otp_issue_and_verify_with_max_attempts(monkeypatch: pytest.Monkey
 @pytest.mark.asyncio
 async def test_delete_me_verifies_password_and_clears_data() -> None:
     from types import SimpleNamespace
+
     from fastapi import HTTPException, Response
+
     from app.api.v1.users import delete_me
     from app.schemas.user import DeleteAccountRequest
 

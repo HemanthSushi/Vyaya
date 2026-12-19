@@ -5,7 +5,6 @@ import base64
 import logging
 import os
 import re
-import subprocess
 import sys
 import time
 import uuid
@@ -20,17 +19,14 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import text
 
-from app.api.deps import invalidate_user_cache
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, engine
 from app.core.redis import close_redis_client, get_redis_client
 from app.main import create_app
 from app.models.account import Account
-from app.models.category import Category
 from app.models.enums import AccountType, TransactionType
 from app.models.exchange_rate import ExchangeRate
 from app.models.transaction import Transaction
-from app.models.user import User
 from app.services.currency_service import get_exchange_rate
 from app.services.pdf_service import build_monthly_pdf_statement
 
@@ -510,7 +506,7 @@ async def test_cross_user_idor_and_multiworker_cache_bug(
 ) -> None:
     client, _ = client_env
     # Create User A
-    user_a = await _signup_and_verify(
+    await _signup_and_verify(
         client,
         caplog,
         username="user_a",
@@ -591,27 +587,23 @@ async def test_two_real_uvicorn_workers_cache_and_token_version(
     w1_fh = w1_log.open("w", encoding="utf-8")
     w2_fh = w2_log.open("w", encoding="utf-8")
 
-    p1 = subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            "import logging, uvicorn; logging.basicConfig(level=logging.INFO, force=True); uvicorn.run('app.main:app', host='127.0.0.1', port=18011)",
-        ],
+    p1 = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        "import logging, uvicorn; logging.basicConfig(level=logging.INFO, force=True); uvicorn.run('app.main:app', host='127.0.0.1', port=18011)",
         cwd=backend_dir,
         env=worker_env,
         stdout=w1_fh,
-        stderr=subprocess.STDOUT,
+        stderr=asyncio.subprocess.STDOUT,
     )
-    p2 = subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            "import logging, uvicorn; logging.basicConfig(level=logging.INFO, force=True); uvicorn.run('app.main:app', host='127.0.0.1', port=18012)",
-        ],
+    p2 = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        "import logging, uvicorn; logging.basicConfig(level=logging.INFO, force=True); uvicorn.run('app.main:app', host='127.0.0.1', port=18012)",
         cwd=backend_dir,
         env=worker_env,
         stdout=w2_fh,
-        stderr=subprocess.STDOUT,
+        stderr=asyncio.subprocess.STDOUT,
     )
 
     try:
@@ -720,11 +712,12 @@ async def test_two_real_uvicorn_workers_cache_and_token_version(
             ).status_code == 401
     finally:
         for proc in (p1, p2):
-            proc.terminate()
+            if proc.returncode is None:
+                proc.terminate()
         for proc in (p1, p2):
             try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
+                await asyncio.wait_for(proc.wait(), timeout=5.0)
+            except TimeoutError:
                 proc.kill()
         w1_fh.close()
         w2_fh.close()
@@ -816,7 +809,7 @@ async def test_currency_change_mixed_currency_risk1(
     assert pdf_res.headers["content-type"] == "application/pdf"
     assert pdf_res.content.startswith(b"%PDF-")
     extracted_chunks: list[str] = [pdf_res.content.decode("latin-1", errors="ignore")]
-    for stream_match in re.finditer(rb"stream\r?\n(.*?)endstream", pdf_res.content, re.S):
+    for stream_match in re.finditer(rb"stream\r?\n(.*?)endstream", pdf_res.content, re.DOTALL):
         raw_stream = stream_match.group(1).strip()
         try:
             decoded = (

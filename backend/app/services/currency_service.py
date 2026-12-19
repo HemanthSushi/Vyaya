@@ -2,7 +2,7 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 import httpx
 import redis.asyncio as aioredis
@@ -225,7 +225,7 @@ async def get_exchange_rate(
 
     inverse_row = await _get_latest_db_rate(db, target, base)
     if inverse_row is not None and inverse_row.rate > 0:
-        inverted = (Decimal("1") / Decimal(inverse_row.rate)).quantize(
+        inverted = (Decimal(1) / Decimal(inverse_row.rate)).quantize(
             Decimal("0.00000001"), rounding=ROUND_HALF_UP
         )
         return RateQuote(

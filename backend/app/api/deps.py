@@ -40,8 +40,9 @@ def _serialize_user(user: User) -> str:
     )
 
 
-def _deserialize_user(raw: str) -> User:
-    data = json.loads(raw)
+def _deserialize_user(raw: str | bytes) -> User:
+    raw_text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+    data = json.loads(raw_text)
     return User(
         id=uuid.UUID(data["id"]),
         username=data["username"],
@@ -123,12 +124,13 @@ async def get_current_user(
     if cached_raw:
         user = _deserialize_user(cached_raw)
     else:
-        user = await db.get(User, user_id)
-        if user is None:
+        db_user = await db.get(User, user_id)
+        if db_user is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="User not found.",
             )
+        user = db_user
         await prime_user_cache(redis, user)
 
     if not user.is_verified:

@@ -87,14 +87,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Settings":
-        if self.ENVIRONMENT == "production":
-            if (
-                self.JWT_SECRET_KEY == _INSECURE_DEFAULT_SECRET
-                or len(self.JWT_SECRET_KEY) < 32
-            ):
-                raise ValueError(
-                    "JWT_SECRET_KEY must be at least 32 characters and non-default in production."
-                )
+        if self.ENVIRONMENT == "production" and (
+            self.JWT_SECRET_KEY == _INSECURE_DEFAULT_SECRET
+            or len(self.JWT_SECRET_KEY) < 32
+        ):
+            raise ValueError(
+                "JWT_SECRET_KEY must be at least 32 characters and non-default in production."
+            )
         return self
 
     @property

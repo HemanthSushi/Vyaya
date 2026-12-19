@@ -1,6 +1,7 @@
 import calendar
 import uuid
 from collections import OrderedDict
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Literal
@@ -21,6 +22,17 @@ from app.schemas.analytics import (
     CategoryBreakdownItem,
 )
 from app.services.currency_service import get_exchange_rate, quantize_amount
+
+
+@dataclass(slots=True)
+class _CategoryAcc:
+    category_id: uuid.UUID
+    name: str
+    emoji: str
+    entry_count: int = 0
+    total_primary: Decimal = Decimal("0.00")
+    total_secondary: Decimal = Decimal("0.00")
+
 
 _WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 _MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -316,7 +328,7 @@ async def get_analytics_summary(
         bucket_primary[b_key] += p_amt
         bucket_secondary[b_key] += s_amt
 
-    category_acc: dict[uuid.UUID, dict[str, object]] = {}
+    category_acc: dict[uuid.UUID, _CategoryAcc] = {}
     total_primary = Decimal("0.00")
     total_secondary = Decimal("0.00")
     for cat_id, cat_name, cat_emoji, base_curr, sec_curr, cnt, sum_base, sum_conv in category_groups:
@@ -324,18 +336,15 @@ async def get_analytics_summary(
         total_primary += p_amt
         total_secondary += s_amt
         if cat_id not in category_acc:
-            category_acc[cat_id] = {
-                "category_id": cat_id,
-                "name": cat_name,
-                "emoji": cat_emoji,
-                "entry_count": 0,
-                "total_primary": Decimal("0.00"),
-                "total_secondary": Decimal("0.00"),
-            }
+            category_acc[cat_id] = _CategoryAcc(
+                category_id=cat_id,
+                name=cat_name,
+                emoji=cat_emoji,
+            )
         entry = category_acc[cat_id]
-        entry["entry_count"] = int(entry["entry_count"]) + int(cnt)
-        entry["total_primary"] = Decimal(entry["total_primary"]) + p_amt
-        entry["total_secondary"] = Decimal(entry["total_secondary"]) + s_amt
+        entry.entry_count += int(cnt)
+        entry.total_primary += p_amt
+        entry.total_secondary += s_amt
 
     prev_total_primary = Decimal("0.00")
     for base_curr, sec_curr, sum_base, sum_conv in prev_groups:
@@ -344,7 +353,7 @@ async def get_analytics_summary(
 
     trend_percent: float | None = None
     if prev_total_primary > 0:
-        raw_trend = ((total_primary - prev_total_primary) / prev_total_primary) * Decimal("100")
+        raw_trend = ((total_primary - prev_total_primary) / prev_total_primary) * Decimal(100)
         trend_percent = float(round(raw_trend, 1))
 
     average_primary = quantize_amount(
@@ -365,23 +374,23 @@ async def get_analytics_summary(
     categories: list[CategoryBreakdownItem] = []
     for item in sorted(
         category_acc.values(),
-        key=lambda val: Decimal(val["total_primary"]),
+        key=lambda val: val.total_primary,
         reverse=True,
     ):
-        cat_total = quantize_amount(Decimal(item["total_primary"]), 2)
+        cat_total = quantize_amount(item.total_primary, 2)
         pct = (
-            float(round((cat_total / total_primary) * Decimal("100"), 1))
+            float(round((cat_total / total_primary) * Decimal(100), 1))
             if total_primary > 0
             else 0.0
         )
         categories.append(
             CategoryBreakdownItem(
-                category_id=item["category_id"],  # type: ignore[arg-type]
-                name=str(item["name"]),
-                emoji=str(item["emoji"]),
-                entry_count=int(item["entry_count"]),
+                category_id=item.category_id,
+                name=item.name,
+                emoji=item.emoji,
+                entry_count=item.entry_count,
                 total_primary=cat_total,
-                total_secondary=quantize_amount(Decimal(item["total_secondary"]), 2),
+                total_secondary=quantize_amount(item.total_secondary, 2),
                 percentage=pct,
             )
         )

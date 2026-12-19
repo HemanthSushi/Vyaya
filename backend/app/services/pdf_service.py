@@ -473,7 +473,7 @@ async def build_monthly_pdf_statement(
         )
         for cat_name, (cnt, cat_sum) in sorted_cats:
             share = (
-                float((cat_sum / total_spent) * Decimal("100"))
+                float((cat_sum / total_spent) * Decimal(100))
                 if total_spent > 0
                 else 0.0
             )

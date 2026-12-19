@@ -35,40 +35,44 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def set_auth_cookies(response: Response, tokens: TokenPair) -> None:
-    common_kwargs = {
-        "httponly": True,
-        "secure": settings.cookie_secure,
-        "samesite": settings.cookie_samesite,
-        "domain": settings.COOKIE_DOMAIN,
-    }
     response.set_cookie(
         key=settings.ACCESS_COOKIE_NAME,
         value=tokens.access_token,
         max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         path="/",
-        **common_kwargs,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_samesite,
+        domain=settings.COOKIE_DOMAIN,
     )
     response.set_cookie(
         key=settings.REFRESH_COOKIE_NAME,
         value=tokens.refresh_token,
         max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
         path=f"{settings.API_V1_PREFIX}/auth",
-        **common_kwargs,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_samesite,
+        domain=settings.COOKIE_DOMAIN,
     )
 
 
 def clear_auth_cookies(response: Response) -> None:
-    common_kwargs = {
-        "httponly": True,
-        "secure": settings.cookie_secure,
-        "samesite": settings.cookie_samesite,
-        "domain": settings.COOKIE_DOMAIN,
-    }
-    response.delete_cookie(key=settings.ACCESS_COOKIE_NAME, path="/", **common_kwargs)
+    response.delete_cookie(
+        key=settings.ACCESS_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_samesite,
+        domain=settings.COOKIE_DOMAIN,
+    )
     response.delete_cookie(
         key=settings.REFRESH_COOKIE_NAME,
         path=f"{settings.API_V1_PREFIX}/auth",
-        **common_kwargs,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_samesite,
+        domain=settings.COOKIE_DOMAIN,
     )
 
 

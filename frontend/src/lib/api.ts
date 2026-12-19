@@ -101,7 +101,7 @@ export async function apiRequest<T>(
     try {
       errorBody = await response.json();
     } catch {
-      errorBody = null;
+      /* ignore non-JSON body */
     }
     throw parseApiError(response.status, errorBody);
   }
@@ -135,7 +135,7 @@ export async function apiDownloadBlob(
     try {
       errorBody = await response.json();
     } catch {
-      errorBody = null;
+      /* ignore non-JSON body */
     }
     throw parseApiError(response.status, errorBody);
   }
