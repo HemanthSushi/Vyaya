@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/api";
 import { getLocalTimezone } from "@/lib/currency";
@@ -142,14 +143,74 @@ function buildOptimisticTx(
 }
 
 export function useTransactionFeed() {
+  const qc = useQueryClient();
   const tz = getLocalTimezone();
-  return useQuery<TransactionFeedResponse>({
-    queryKey: [...TRANSACTIONS_KEY_PREFIX, "feed", tz],
+  const feedKey = [...TRANSACTIONS_KEY_PREFIX, "feed", tz] as const;
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+
+  const query = useQuery<TransactionFeedResponse>({
+    queryKey: feedKey,
     queryFn: () =>
       apiRequest<TransactionFeedResponse>(
         `/transactions?tz=${encodeURIComponent(tz)}&limit=60`
       ),
   });
+
+  const loadMore = async () => {
+    const current = qc.getQueryData<TransactionFeedResponse>(feedKey);
+    if (!current || !current.has_more || isLoadingMore) return;
+    const offset = current.days.reduce(
+      (sum, day) => sum + day.transactions.length,
+      0
+    );
+    setIsLoadingMore(true);
+    try {
+      const nextPage = await apiRequest<TransactionFeedResponse>(
+        `/transactions?tz=${encodeURIComponent(tz)}&limit=60&offset=${offset}`
+      );
+      qc.setQueryData<TransactionFeedResponse>(feedKey, (prev) => {
+        if (!prev) return nextPage;
+        const mergedDays = prev.days.map((d) => ({
+          ...d,
+          transactions: [...d.transactions],
+        }));
+        for (const incomingDay of nextPage.days) {
+          const existingIdx = mergedDays.findIndex(
+            (d) => d.date === incomingDay.date
+          );
+          if (existingIdx >= 0) {
+            const seenIds = new Set(
+              mergedDays[existingIdx].transactions.map((tx) => tx.id)
+            );
+            for (const tx of incomingDay.transactions) {
+              if (!seenIds.has(tx.id)) {
+                mergedDays[existingIdx].transactions.push(tx);
+              }
+            }
+            mergedDays[existingIdx] = recomputeDayTotals(
+              mergedDays[existingIdx]
+            );
+          } else {
+            mergedDays.push(incomingDay);
+          }
+        }
+        return {
+          ...prev,
+          has_more: nextPage.has_more,
+          total_count: nextPage.total_count,
+          days: mergedDays,
+        };
+      });
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
+  return {
+    ...query,
+    isLoadingMore,
+    loadMore,
+  };
 }
 
 export function useCreateTransaction() {

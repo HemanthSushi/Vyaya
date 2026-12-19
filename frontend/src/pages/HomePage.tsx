@@ -12,7 +12,13 @@ import type { TransactionItem } from "@/types/api";
 
 export function HomePage() {
   const { user } = useAuth();
-  const { data: feed, isLoading, isError } = useTransactionFeed();
+  const {
+    data: feed,
+    isLoading,
+    isError,
+    isLoadingMore,
+    loadMore,
+  } = useTransactionFeed();
 
   useAccounts();
   useCategories();
@@ -137,6 +143,19 @@ export function HomePage() {
               </div>
             );
           })}
+
+        {!isLoading && feed?.has_more && (
+          <div className="pt-2 text-center">
+            <button
+              type="button"
+              disabled={isLoadingMore}
+              onClick={() => void loadMore()}
+              className="inline-flex h-10 items-center justify-center rounded-full bg-[#F5F5F7] px-5 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-200 disabled:opacity-50 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              {isLoadingMore ? "Loading..." : "Show earlier entries"}
+            </button>
+          </div>
+        )}
       </div>
 
       <TransactionSheet

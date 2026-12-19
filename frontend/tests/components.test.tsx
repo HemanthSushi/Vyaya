@@ -287,6 +287,124 @@ describe("Risk 9: Optimistic UI rollback & double-tap Save", () => {
   });
 });
 
+describe("M-4: Home Feed pagination beyond 60 entries", () => {
+  it("loads earlier transactions via offset when has_more is true", async () => {
+    const { HomePage } = await import("@/pages/HomePage");
+    const user = makeUser();
+    const { client, Wrapper } = createWrapper();
+    client.setQueryData(AUTH_USER_QUERY_KEY, user);
+    client.setQueryData(["accounts"], []);
+    client.setQueryData(["categories", "all"], []);
+
+    const page1: TransactionFeedResponse = {
+      primary_currency: "INR",
+      secondary_currency: "USD",
+      weekly_spent: "150.00",
+      weekly_spent_secondary: "1.80",
+      weekly_income: "0.00",
+      total_count: 2,
+      has_more: true,
+      days: [
+        {
+          date: "2026-12-19",
+          label: "Today",
+          expense_total_primary: "150.00",
+          income_total_primary: "0.00",
+          transactions: [
+            {
+              id: "tx-page-1",
+              type: "expense",
+              account_id: null,
+              account_name: null,
+              account_icon: null,
+              category_id: "cat-1",
+              category_name: "Coffee",
+              category_emoji: "☕",
+              base_amount: "150.00",
+              base_currency: "INR",
+              converted_amount: "1.8000",
+              secondary_currency: "USD",
+              exchange_rate_used: "0.01200000",
+              display_amount: "150.00",
+              display_currency: "INR",
+              display_secondary_amount: "1.80",
+              display_secondary_currency: "USD",
+              note: "Morning coffee",
+              transacted_at: "2026-12-19T10:00:00Z",
+              created_at: "2026-12-19T10:00:00Z",
+            },
+          ],
+        },
+      ],
+    };
+
+    const page2: TransactionFeedResponse = {
+      primary_currency: "INR",
+      secondary_currency: "USD",
+      weekly_spent: "150.00",
+      weekly_spent_secondary: "1.80",
+      weekly_income: "0.00",
+      total_count: 2,
+      has_more: false,
+      days: [
+        {
+          date: "2026-10-01",
+          label: "Oct 1",
+          expense_total_primary: "300.00",
+          income_total_primary: "0.00",
+          transactions: [
+            {
+              id: "tx-page-2",
+              type: "expense",
+              account_id: null,
+              account_name: null,
+              account_icon: null,
+              category_id: "cat-2",
+              category_name: "Groceries",
+              category_emoji: "🥑",
+              base_amount: "300.00",
+              base_currency: "INR",
+              converted_amount: "3.6000",
+              secondary_currency: "USD",
+              exchange_rate_used: "0.01200000",
+              display_amount: "300.00",
+              display_currency: "INR",
+              display_secondary_amount: "3.60",
+              display_secondary_currency: "USD",
+              note: "Older entry",
+              transacted_at: "2026-10-01T10:00:00Z",
+              created_at: "2026-10-01T10:00:00Z",
+            },
+          ],
+        },
+      ],
+    };
+
+    apiRequestMock.mockImplementation(async (path: string) => {
+      if (path === "/auth/me") return user;
+      if (path === "/accounts") return [];
+      if (path.startsWith("/categories")) return [];
+      if (path.includes("offset=1")) return page2;
+      if (path.startsWith("/transactions")) return page1;
+      return {};
+    });
+
+    render(
+      <Wrapper>
+        <AuthProvider>
+          <HomePage />
+        </AuthProvider>
+      </Wrapper>
+    );
+
+    await screen.findByText("Coffee");
+    const moreBtn = await screen.findByRole("button", { name: /show earlier/i });
+    fireEvent.click(moreBtn);
+    await screen.findByText("Groceries");
+    expect(screen.queryByRole("button", { name: /show earlier/i })).not.toBeInTheDocument();
+  });
+});
+
 describe("Risk 10: Logout clears localStorage user hint and React Query cache", () => {
   it("removes vyaya_user_hint and clears cached queries on logout", async () => {
     const user = makeUser();
