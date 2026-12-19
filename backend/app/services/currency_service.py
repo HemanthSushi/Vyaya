@@ -196,7 +196,7 @@ async def get_exchange_rate(
         rate = Decimal(str(raw_rate)).quantize(Decimal("0.00000001"), rounding=ROUND_HALF_UP)
         rate_date = date.fromisoformat(str(data.get("date", today_utc.isoformat())))
 
-        await _upsert_rate_in_db(db, base, target, rate, today_utc)
+        await _upsert_rate_in_db(db, base, target, rate, rate_date)
         await redis.set(
             cache_key,
             json.dumps({"rate": str(rate), "rate_date": rate_date.isoformat()}),

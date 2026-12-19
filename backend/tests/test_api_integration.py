@@ -872,6 +872,44 @@ async def test_exchange_rate_down_fallback_and_weekend_date(client_env) -> None:
     finally:
         httpx.AsyncClient = orig_client  # type: ignore[misc]
 
+    # 3. L-2: Weekend Frankfurter response returns Friday's date; DB must persist provider rate_date
+    friday = date.today() - timedelta(days=2)
+
+    class WeekendClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            pass
+
+        async def get(self, *a, **kw):
+            class Resp:
+                def raise_for_status(self):
+                    pass
+
+                def json(self):
+                    return {"date": friday.isoformat(), "rates": {"EUR": 0.91}}
+
+            return Resp()
+
+    httpx.AsyncClient = WeekendClient  # type: ignore[misc]
+    try:
+        async with AsyncSessionLocal() as db:
+            weekend_quote = await get_exchange_rate(db, redis, "USD", "EUR")
+            assert weekend_quote.rate_date == friday
+            saved_date = await db.scalar(
+                text(
+                    "SELECT rate_date FROM exchange_rates "
+                    "WHERE base_currency = 'USD' AND target_currency = 'EUR'"
+                )
+            )
+            assert saved_date == friday
+    finally:
+        httpx.AsyncClient = orig_client  # type: ignore[misc]
+
 
 @pytest.mark.asyncio
 async def test_invalid_timezone_and_dst_boundaries(
