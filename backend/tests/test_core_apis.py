@@ -17,6 +17,7 @@ from app.services.transaction_service import _format_day_label, _infer_target_cu
 
 def test_resolve_timezone_valid_and_invalid() -> None:
     assert resolve_timezone("Asia/Kolkata") == ZoneInfo("Asia/Kolkata")
+    assert resolve_timezone("Asia/Calcutta").key == "Asia/Kolkata"
     assert resolve_timezone(None) == ZoneInfo("UTC")
     with pytest.raises(HTTPException):
         resolve_timezone("Invalid/Timezone_Name")

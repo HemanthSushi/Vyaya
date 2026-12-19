@@ -933,6 +933,39 @@ async def test_invalid_timezone_and_dst_boundaries(
     dst_analytics = await client.get("/api/v1/analytics?period=week&tz=America/New_York")
     assert dst_analytics.status_code == 200
 
+    # N-1: Legacy IANA timezone aliases emitted by Windows/Chromium (e.g. Asia/Calcutta)
+    # Create an active expense so PostgreSQL evaluates timezone(zone.key, transacted_at) on rows.
+    acct_id = (
+        await client.post(
+            "/api/v1/accounts",
+            json={
+                "name": "TZWallet",
+                "type": "cash",
+                "icon": "💵",
+                "initial_balance": "100.00",
+            },
+        )
+    ).json()["id"]
+    cats = (await client.get("/api/v1/categories?type=expense")).json()
+    tx_res = await client.post(
+        "/api/v1/transactions",
+        json={
+            "account_id": acct_id,
+            "category_id": cats[0]["id"],
+            "type": "expense",
+            "base_amount": "50.00",
+            "base_currency": "INR",
+        },
+    )
+    assert tx_res.status_code == 201
+    for alias_tz in ("Asia/Calcutta", "Europe/Kiev", "US/Eastern"):
+        alias_feed = await client.get(f"/api/v1/transactions?tz={alias_tz}")
+        assert alias_feed.status_code == 200
+        alias_analytics = await client.get(
+            f"/api/v1/analytics?period=week&tz={alias_tz}"
+        )
+        assert alias_analytics.status_code == 200
+
 
 @pytest.mark.asyncio
 async def test_account_deletion_completeness_and_redis_cleanup(
