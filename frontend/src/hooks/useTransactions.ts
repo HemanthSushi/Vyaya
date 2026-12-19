@@ -1,7 +1,16 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/api";
-import { getLocalTimezone } from "@/lib/currency";
+import {
+  addDecimals,
+  clampNonNegativeDecimal,
+  getLocalTimezone,
+  multiplyDecimalRate,
+  normalizeDecimal,
+  parseMinorUnits,
+  formatMinorUnits,
+  subtractDecimals,
+} from "@/lib/currency";
 import type {
   Account,
   Category,
@@ -28,7 +37,7 @@ export interface CreateTransactionInput {
     user: User;
     category: Category;
     account: Account | null;
-    rate: number;
+    rate: number | string;
   };
 }
 
@@ -47,7 +56,7 @@ export interface UpdateTransactionInput {
     user: User;
     category: Category;
     account: Account | null;
-    rate: number;
+    rate: number | string;
   };
 }
 
@@ -88,17 +97,17 @@ function isInCurrentLocalWeek(isoDate: string): boolean {
 }
 
 function recomputeDayTotals(day: TransactionDayGroup): TransactionDayGroup {
-  let exp = 0;
-  let inc = 0;
+  let exp = 0n;
+  let inc = 0n;
   for (const tx of day.transactions) {
-    const val = Number(tx.display_amount) || 0;
+    const val = parseMinorUnits(tx.display_amount, 2) ?? 0n;
     if (tx.type === "expense") exp += val;
     else inc += val;
   }
   return {
     ...day,
-    expense_total_primary: exp.toFixed(2),
-    income_total_primary: inc.toFixed(2),
+    expense_total_primary: formatMinorUnits(exp, 2),
+    income_total_primary: formatMinorUnits(inc, 2),
   };
 }
 
@@ -107,13 +116,18 @@ function buildOptimisticTx(
   input: CreateTransactionInput
 ): TransactionItem {
   const { user, category, account, rate } = input._meta;
-  const baseAmt = Number(input.base_amount);
-  const convertedAmt = baseAmt * rate;
+  const baseAmtStr = normalizeDecimal(input.base_amount, 2);
+  const convertedAmtStr = multiplyDecimalRate(baseAmtStr, rate, 4);
+  const rateStr = normalizeDecimal(rate, 8);
 
   const isPrimaryInput = input.base_currency === user.primary_currency;
-  const displayAmt = isPrimaryInput ? baseAmt : convertedAmt;
+  const displayAmtStr = isPrimaryInput
+    ? baseAmtStr
+    : multiplyDecimalRate(baseAmtStr, rate, 2);
   const displayCurr = user.primary_currency;
-  const displaySecAmt = isPrimaryInput ? convertedAmt : baseAmt;
+  const displaySecAmtStr = isPrimaryInput
+    ? multiplyDecimalRate(baseAmtStr, rate, 2)
+    : baseAmtStr;
   const displaySecCurr = isPrimaryInput
     ? input.secondary_currency
     : input.base_currency;
@@ -127,14 +141,14 @@ function buildOptimisticTx(
     category_id: category.id,
     category_name: category.name,
     category_emoji: category.emoji,
-    base_amount: baseAmt.toFixed(2),
+    base_amount: baseAmtStr,
     base_currency: input.base_currency,
-    converted_amount: convertedAmt.toFixed(4),
+    converted_amount: convertedAmtStr,
     secondary_currency: input.secondary_currency,
-    exchange_rate_used: rate.toFixed(8),
-    display_amount: displayAmt.toFixed(2),
+    exchange_rate_used: rateStr,
+    display_amount: displayAmtStr,
     display_currency: displayCurr,
-    display_secondary_amount: displaySecAmt.toFixed(2),
+    display_secondary_amount: displaySecAmtStr,
     display_secondary_currency: displaySecCurr,
     note: input.note,
     transacted_at: input.transacted_at,
@@ -260,23 +274,23 @@ export function useCreateTransaction() {
         nextDays.sort((a, b) => b.date.localeCompare(a.date));
       }
 
-      let nextWeeklySpent = Number(previous.weekly_spent) || 0;
-      let nextWeeklySec = Number(previous.weekly_spent_secondary) || 0;
-      let nextWeeklyIncome = Number(previous.weekly_income) || 0;
+      let nextWeeklySpent = normalizeDecimal(previous.weekly_spent, 2);
+      let nextWeeklySec = normalizeDecimal(previous.weekly_spent_secondary, 2);
+      let nextWeeklyIncome = normalizeDecimal(previous.weekly_income, 2);
       if (isInCurrentLocalWeek(optimistic.transacted_at)) {
         if (optimistic.type === "expense") {
-          nextWeeklySpent += Number(optimistic.display_amount) || 0;
-          nextWeeklySec += Number(optimistic.display_secondary_amount) || 0;
+          nextWeeklySpent = addDecimals(nextWeeklySpent, optimistic.display_amount, 2);
+          nextWeeklySec = addDecimals(nextWeeklySec, optimistic.display_secondary_amount, 2);
         } else {
-          nextWeeklyIncome += Number(optimistic.display_amount) || 0;
+          nextWeeklyIncome = addDecimals(nextWeeklyIncome, optimistic.display_amount, 2);
         }
       }
 
       qc.setQueryData<TransactionFeedResponse>(feedKey, {
         ...previous,
-        weekly_spent: nextWeeklySpent.toFixed(2),
-        weekly_spent_secondary: nextWeeklySec.toFixed(2),
-        weekly_income: nextWeeklyIncome.toFixed(2),
+        weekly_spent: nextWeeklySpent,
+        weekly_spent_secondary: nextWeeklySec,
+        weekly_income: nextWeeklyIncome,
         total_count: previous.total_count + 1,
         days: nextDays,
       });
@@ -335,23 +349,23 @@ export function useUpdateTransaction() {
       };
       const updatedTx = buildOptimisticTx(variables.id, merged);
 
-      let nextWeeklySpent = Number(previous.weekly_spent) || 0;
-      let nextWeeklySec = Number(previous.weekly_spent_secondary) || 0;
-      let nextWeeklyIncome = Number(previous.weekly_income) || 0;
+      let nextWeeklySpent = normalizeDecimal(previous.weekly_spent, 2);
+      let nextWeeklySec = normalizeDecimal(previous.weekly_spent_secondary, 2);
+      let nextWeeklyIncome = normalizeDecimal(previous.weekly_income, 2);
       if (isInCurrentLocalWeek(existingTx.transacted_at)) {
         if (existingTx.type === "expense") {
-          nextWeeklySpent -= Number(existingTx.display_amount) || 0;
-          nextWeeklySec -= Number(existingTx.display_secondary_amount) || 0;
+          nextWeeklySpent = subtractDecimals(nextWeeklySpent, existingTx.display_amount, 2);
+          nextWeeklySec = subtractDecimals(nextWeeklySec, existingTx.display_secondary_amount, 2);
         } else {
-          nextWeeklyIncome -= Number(existingTx.display_amount) || 0;
+          nextWeeklyIncome = subtractDecimals(nextWeeklyIncome, existingTx.display_amount, 2);
         }
       }
       if (isInCurrentLocalWeek(updatedTx.transacted_at)) {
         if (updatedTx.type === "expense") {
-          nextWeeklySpent += Number(updatedTx.display_amount) || 0;
-          nextWeeklySec += Number(updatedTx.display_secondary_amount) || 0;
+          nextWeeklySpent = addDecimals(nextWeeklySpent, updatedTx.display_amount, 2);
+          nextWeeklySec = addDecimals(nextWeeklySec, updatedTx.display_secondary_amount, 2);
         } else {
-          nextWeeklyIncome += Number(updatedTx.display_amount) || 0;
+          nextWeeklyIncome = addDecimals(nextWeeklyIncome, updatedTx.display_amount, 2);
         }
       }
 
@@ -386,9 +400,9 @@ export function useUpdateTransaction() {
 
       qc.setQueryData<TransactionFeedResponse>(feedKey, {
         ...previous,
-        weekly_spent: Math.max(0, nextWeeklySpent).toFixed(2),
-        weekly_spent_secondary: Math.max(0, nextWeeklySec).toFixed(2),
-        weekly_income: Math.max(0, nextWeeklyIncome).toFixed(2),
+        weekly_spent: clampNonNegativeDecimal(nextWeeklySpent, 2),
+        weekly_spent_secondary: clampNonNegativeDecimal(nextWeeklySec, 2),
+        weekly_income: clampNonNegativeDecimal(nextWeeklyIncome, 2),
         days: strippedDays.map(recomputeDayTotals),
       });
 
@@ -424,15 +438,15 @@ export function useDeleteTransaction() {
         .flatMap((d) => d.transactions)
         .find((tx) => tx.id === id);
 
-      let nextWeeklySpent = Number(previous.weekly_spent) || 0;
-      let nextWeeklySec = Number(previous.weekly_spent_secondary) || 0;
-      let nextWeeklyIncome = Number(previous.weekly_income) || 0;
+      let nextWeeklySpent = normalizeDecimal(previous.weekly_spent, 2);
+      let nextWeeklySec = normalizeDecimal(previous.weekly_spent_secondary, 2);
+      let nextWeeklyIncome = normalizeDecimal(previous.weekly_income, 2);
       if (targetTx && isInCurrentLocalWeek(targetTx.transacted_at)) {
         if (targetTx.type === "expense") {
-          nextWeeklySpent -= Number(targetTx.display_amount) || 0;
-          nextWeeklySec -= Number(targetTx.display_secondary_amount) || 0;
+          nextWeeklySpent = subtractDecimals(nextWeeklySpent, targetTx.display_amount, 2);
+          nextWeeklySec = subtractDecimals(nextWeeklySec, targetTx.display_secondary_amount, 2);
         } else {
-          nextWeeklyIncome -= Number(targetTx.display_amount) || 0;
+          nextWeeklyIncome = subtractDecimals(nextWeeklyIncome, targetTx.display_amount, 2);
         }
       }
 
@@ -446,9 +460,9 @@ export function useDeleteTransaction() {
 
       qc.setQueryData<TransactionFeedResponse>(feedKey, {
         ...previous,
-        weekly_spent: Math.max(0, nextWeeklySpent).toFixed(2),
-        weekly_spent_secondary: Math.max(0, nextWeeklySec).toFixed(2),
-        weekly_income: Math.max(0, nextWeeklyIncome).toFixed(2),
+        weekly_spent: clampNonNegativeDecimal(nextWeeklySpent, 2),
+        weekly_spent_secondary: clampNonNegativeDecimal(nextWeeklySec, 2),
+        weekly_income: clampNonNegativeDecimal(nextWeeklyIncome, 2),
         total_count: Math.max(0, previous.total_count - 1),
         days: nextDays,
       });

@@ -17,7 +17,7 @@ import { DeleteAccountSheet } from "@/components/settings/DeleteAccountSheet";
 import { ProfileDetailsSheet } from "@/components/settings/ProfileDetailsSheet";
 import { useAuth } from "@/hooks/useAuth";
 import { useAccounts, useCategories } from "@/hooks/useMetaQueries";
-import { formatMoney } from "@/lib/currency";
+import { formatMoney, sumDecimals } from "@/lib/currency";
 
 function formatLastLogin(raw?: string | null): string {
   if (!raw) return "Today";
@@ -41,9 +41,9 @@ export function SettingsPage() {
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
-  const totalAccountBalance = accounts.reduce(
-    (sum, acc) => sum + (Number(acc.current_balance) || 0),
-    0
+  const totalAccountBalance = sumDecimals(
+    accounts.map((acc) => acc.current_balance),
+    2
   );
 
   const initials = (user?.fullname ?? "V")

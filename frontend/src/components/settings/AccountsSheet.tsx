@@ -7,7 +7,7 @@ import {
   useArchiveAccount,
   useUpdateAccount,
 } from "@/hooks/useSettingsMutations";
-import { formatMoney } from "@/lib/currency";
+import { formatMoney, normalizeDecimal, parseMinorUnits } from "@/lib/currency";
 import type { Account, AccountType } from "@/types/api";
 
 interface AccountsSheetProps {
@@ -52,8 +52,8 @@ export function AccountsSheet({ open, onOpenChange }: AccountsSheetProps) {
       return;
     }
 
-    const parsedBal = Number(cleanBal);
-    if (!Number.isFinite(parsedBal)) {
+    const units = parseMinorUnits(cleanBal, 2);
+    if (units === null) {
       setError("Enter a valid starting balance.");
       return;
     }
@@ -64,7 +64,7 @@ export function AccountsSheet({ open, onOpenChange }: AccountsSheetProps) {
         name: cleanName,
         type,
         icon: cleanIcon,
-        initial_balance: parsedBal.toFixed(2),
+        initial_balance: normalizeDecimal(cleanBal, 2),
         is_default: accounts.length === 0,
       });
       setName("");
@@ -82,11 +82,10 @@ export function AccountsSheet({ open, onOpenChange }: AccountsSheetProps) {
   const saveEditBalance = async (id: string) => {
     const cleanVal = editBalanceValue.trim();
     if (cleanVal === "") return;
-    const parsed = Number(cleanVal);
-    if (!Number.isFinite(parsed)) return;
+    if (parseMinorUnits(cleanVal, 2) === null) return;
     await updateAccount.mutateAsync({
       id,
-      initial_balance: parsed.toFixed(2),
+      initial_balance: normalizeDecimal(cleanVal, 2),
     });
     setEditingBalanceId(null);
   };

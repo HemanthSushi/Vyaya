@@ -12,7 +12,13 @@ import {
   useDeleteTransaction,
   useUpdateTransaction,
 } from "@/hooks/useTransactions";
-import { formatMoney, getCurrencySymbol } from "@/lib/currency";
+import {
+  formatMoney,
+  getCurrencySymbol,
+  multiplyDecimalRate,
+  normalizeDecimal,
+  parseMinorUnits,
+} from "@/lib/currency";
 import { ShimmerButton } from "@/registry/magicui/shimmer-button";
 import type { TransactionItem, TransactionType } from "@/types/api";
 import { AccountCategoryPicker } from "./AccountCategoryPicker";
@@ -59,9 +65,12 @@ function formatReadableDateTime(localValue: string): string {
 }
 
 function formatAmountStringForEdit(raw: string): string {
-  const num = Number(raw);
-  if (!Number.isFinite(num) || num <= 0) return "0";
-  return Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/0$/, "");
+  const units = parseMinorUnits(raw, 2);
+  if (units === null || units <= 0n) return "0";
+  const normalized = normalizeDecimal(raw, 2);
+  if (normalized.endsWith(".00")) return normalized.slice(0, -3);
+  if (normalized.endsWith("0")) return normalized.slice(0, -1);
+  return normalized;
 }
 
 export function TransactionSheet({
@@ -148,9 +157,11 @@ export function TransactionSheet({
     inputCurrency === primaryCurrency ? secondaryCurrency : primaryCurrency;
 
   const { data: rateQuote } = useExchangeRate(inputCurrency, targetCurrency);
-  const numericAmount = Number(amountStr) || 0;
-  const activeRate = rateQuote ? Number(rateQuote.rate) : 0;
-  const convertedPreview = activeRate > 0 ? numericAmount * activeRate : 0;
+  const amountUnits = parseMinorUnits(amountStr, 2) ?? 0n;
+  const activeRateStr = rateQuote?.rate ?? "";
+  const convertedPreview = activeRateStr
+    ? multiplyDecimalRate(amountStr, activeRateStr, 2)
+    : "0.00";
 
   const selectedAccount =
     accounts.find((a) => a.id === accountId) ?? null;
@@ -181,19 +192,17 @@ export function TransactionSheet({
     if (submitLockRef.current || createTx.isPending || updateTx.isPending) {
       return;
     }
-    if (!user || !selectedCategory || numericAmount <= 0) return;
+    if (!user || !selectedCategory || amountUnits <= 0n) return;
     submitLockRef.current = true;
     const parsedDate = new Date(dateTimeLocal);
     const isoDate = Number.isNaN(parsedDate.getTime())
       ? new Date().toISOString()
       : parsedDate.toISOString();
 
+    const normalizedBaseAmount = normalizeDecimal(amountStr, 2);
     const effectiveRate =
-      activeRate > 0
-        ? activeRate
-        : editingTransaction
-          ? Number(editingTransaction.exchange_rate_used) || 1
-          : 1;
+      activeRateStr ||
+      (editingTransaction ? editingTransaction.exchange_rate_used : "1");
 
     if (editingTransaction) {
       updateTx.mutate(
@@ -203,7 +212,7 @@ export function TransactionSheet({
           category_id: selectedCategory.id,
           account_id: accountId,
           clear_account: accountId === null,
-          base_amount: numericAmount.toFixed(2),
+          base_amount: normalizedBaseAmount,
           base_currency: inputCurrency,
           secondary_currency: targetCurrency,
           note: note.trim() || null,
@@ -234,7 +243,7 @@ export function TransactionSheet({
           type: txType,
           category_id: selectedCategory.id,
           account_id: accountId,
-          base_amount: numericAmount.toFixed(2),
+          base_amount: normalizedBaseAmount,
           base_currency: inputCurrency,
           secondary_currency: targetCurrency,
           note: note.trim() || null,
@@ -273,7 +282,7 @@ export function TransactionSheet({
   };
 
   const canSave =
-    numericAmount > 0 &&
+    amountUnits > 0n &&
     Boolean(selectedCategory) &&
     !createTx.isPending &&
     !updateTx.isPending;

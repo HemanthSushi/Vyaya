@@ -405,6 +405,73 @@ describe("M-4: Home Feed pagination beyond 60 entries", () => {
   });
 });
 
+describe("M-5: Exact decimal arithmetic without IEEE-754 float precision loss", () => {
+  it("preserves exact minor units in optimistic feed totals beyond Number.MAX_SAFE_INTEGER cents", async () => {
+    const user = makeUser();
+    const { client, Wrapper } = createWrapper();
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const feedKey = [...TRANSACTIONS_KEY_PREFIX, "feed", tz] as const;
+    client.setQueryData<TransactionFeedResponse>(feedKey, {
+      primary_currency: "INR",
+      secondary_currency: "USD",
+      weekly_spent: "900719925474099.01",
+      weekly_spent_secondary: "100.00",
+      weekly_income: "0.00",
+      total_count: 1,
+      has_more: false,
+      days: [],
+    });
+
+    apiRequestMock.mockImplementation(() => new Promise(() => {}));
+
+    function Harness() {
+      const m = useCreateTransaction();
+      return (
+        <button
+          onClick={() =>
+            m.mutate({
+              type: "expense",
+              category_id: "cat-1",
+              account_id: null,
+              base_amount: "0.02",
+              base_currency: "INR",
+              secondary_currency: "USD",
+              note: "Exact decimal",
+              transacted_at: new Date().toISOString(),
+              _meta: {
+                user,
+                category: {
+                  id: "cat-1",
+                  name: "Coffee",
+                  emoji: "☕",
+                  type: "expense",
+                  created_at: "",
+                },
+                account: null,
+                rate: 0.012,
+              },
+            })
+          }
+        >
+          AddExact
+        </button>
+      );
+    }
+
+    render(
+      <Wrapper>
+        <Harness />
+      </Wrapper>
+    );
+    fireEvent.click(screen.getByText("AddExact"));
+
+    await waitFor(() => {
+      const current = client.getQueryData<TransactionFeedResponse>(feedKey);
+      expect(current?.weekly_spent).toBe("900719925474099.03");
+    });
+  });
+});
+
 describe("Risk 10: Logout clears localStorage user hint and React Query cache", () => {
   it("removes vyaya_user_hint and clears cached queries on logout", async () => {
     const user = makeUser();
