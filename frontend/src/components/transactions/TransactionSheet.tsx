@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Drawer } from "vaul";
 import { ChevronDown, RefreshCw, Trash2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
@@ -92,6 +92,7 @@ export function TransactionSheet({
   );
   const [showPicker, setShowPicker] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const submitLockRef = useRef(false);
 
   const filteredCategories = useMemo(
     () => allCategories.filter((cat) => cat.type === txType),
@@ -99,6 +100,7 @@ export function TransactionSheet({
   );
 
   useEffect(() => {
+    submitLockRef.current = false;
     if (!open) {
       setShowPicker(false);
       setConfirmDelete(false);
@@ -176,7 +178,11 @@ export function TransactionSheet({
   };
 
   const handleSave = () => {
+    if (submitLockRef.current || createTx.isPending || updateTx.isPending) {
+      return;
+    }
     if (!user || !selectedCategory || numericAmount <= 0) return;
+    submitLockRef.current = true;
     const parsedDate = new Date(dateTimeLocal);
     const isoDate = Number.isNaN(parsedDate.getTime())
       ? new Date().toISOString()
@@ -210,6 +216,9 @@ export function TransactionSheet({
           },
         },
         {
+          onSettled: () => {
+            submitLockRef.current = false;
+          },
           onError: (err) => {
             onSaveError?.(
               err instanceof Error
@@ -238,6 +247,9 @@ export function TransactionSheet({
           },
         },
         {
+          onSettled: () => {
+            submitLockRef.current = false;
+          },
           onError: (err) => {
             onSaveError?.(
               err instanceof Error ? err.message : "Could not save transaction."
@@ -260,7 +272,11 @@ export function TransactionSheet({
     onOpenChange(false);
   };
 
-  const canSave = numericAmount > 0 && Boolean(selectedCategory);
+  const canSave =
+    numericAmount > 0 &&
+    Boolean(selectedCategory) &&
+    !createTx.isPending &&
+    !updateTx.isPending;
 
   return (
     <Drawer.Root open={open} onOpenChange={onOpenChange}>
