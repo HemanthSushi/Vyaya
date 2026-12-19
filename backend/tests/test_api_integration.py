@@ -54,6 +54,7 @@ async def client_env():
     async with httpx.AsyncClient(
         transport=transport,
         base_url="http://localhost:5173",
+        headers={"Origin": "http://localhost:5173"},
     ) as client:
         yield client, redis
 
@@ -332,6 +333,77 @@ async def test_cors_and_cookie_flags(client_env, caplog: pytest.LogCaptureFixtur
 
 
 @pytest.mark.asyncio
+async def test_csrf_origin_check_and_proxy_paths(
+    client_env, caplog: pytest.LogCaptureFixture
+) -> None:
+    client, _ = client_env
+    await _signup_and_verify(
+        client,
+        caplog,
+        username="csrf_user",
+        email="csrf@example.com",
+        mobile="+919555555501",
+    )
+
+    # 1. Cookie-authenticated state change from untrusted Origin -> 403
+    evil = await client.post(
+        "/api/v1/accounts",
+        headers={"Origin": "https://evil.example"},
+        json={"name": "EvilAcc", "type": "bank", "icon": "🏦", "initial_balance": "10.00"},
+    )
+    assert evil.status_code == 403, f"H-4 CSRF bug: allowed untrusted Origin -> {evil.status_code}"
+
+    # 2. Cookie-authenticated state change with null Origin -> 403
+    null_origin = await client.post(
+        "/api/v1/accounts",
+        headers={"Origin": "null"},
+        json={"name": "NullAcc", "type": "bank", "icon": "🏦", "initial_balance": "10.00"},
+    )
+    assert null_origin.status_code == 403
+
+    # 3. Cookie-authenticated state change missing Origin and Referer -> 403
+    no_origin_client = httpx.AsyncClient(
+        transport=client._transport,
+        base_url="http://localhost:5173",
+        cookies=client.cookies,
+    )
+    async with no_origin_client:
+        missing = await no_origin_client.post(
+            "/api/v1/accounts",
+            json={"name": "MissingOrigin", "type": "bank", "icon": "🏦", "initial_balance": "10.00"},
+        )
+        assert missing.status_code == 403
+
+        # 4. Cookie-authenticated state change with untrusted Referer -> 403
+        bad_ref = await no_origin_client.post(
+            "/api/v1/accounts",
+            headers={"Referer": "https://evil.example/form.html"},
+            json={"name": "BadRef", "type": "bank", "icon": "🏦", "initial_balance": "10.00"},
+        )
+        assert bad_ref.status_code == 403
+
+        # 6. Referer-only fallback from trusted origin -> 201
+        trusted_ref = await no_origin_client.post(
+            "/api/v1/accounts",
+            headers={"Referer": "http://127.0.0.1:5173/settings"},
+            json={"name": "TrustedRefAcc", "type": "cash", "icon": "💵", "initial_balance": "50.00"},
+        )
+        assert trusted_ref.status_code == 201, trusted_ref.text
+
+    # 5. Vite / Vercel proxy path: Host rewritten to backend, Origin preserved as trusted frontend -> 201
+    vite_proxy = await client.post(
+        "/api/v1/accounts",
+        headers={
+            "Host": "127.0.0.1:8000",
+            "Origin": "http://localhost:5173",
+            "X-Forwarded-Host": "localhost:5173",
+        },
+        json={"name": "ViteProxyAcc", "type": "bank", "icon": "🏦", "initial_balance": "100.00"},
+    )
+    assert vite_proxy.status_code == 201, vite_proxy.text
+
+
+@pytest.mark.asyncio
 async def test_create_and_update_transaction_endpoint(
     client_env, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -494,8 +566,14 @@ async def test_two_real_uvicorn_workers_cache_and_token_version(
 
     try:
         async with (
-            httpx.AsyncClient(base_url="http://127.0.0.1:18011") as w1,
-            httpx.AsyncClient(base_url="http://127.0.0.1:18012") as w2,
+            httpx.AsyncClient(
+                base_url="http://127.0.0.1:18011",
+                headers={"Origin": "http://localhost:5173"},
+            ) as w1,
+            httpx.AsyncClient(
+                base_url="http://127.0.0.1:18012",
+                headers={"Origin": "http://localhost:5173"},
+            ) as w2,
         ):
             deadline = time.monotonic() + 20.0
             ready = False

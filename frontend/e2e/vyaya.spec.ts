@@ -158,5 +158,20 @@ test.describe("Vyaya E2E Flows, Mobile Viewports, Theme, Accessibility & Risk Ch
 
     const postRes = await responsePromise;
     expect(postRes.status()).toBe(201);
+
+    // H-4: Vite /api proxy forwards Origin; spoofed cross-site Origin via proxy returns 403
+    const evilProxyRes = await page.request.post(
+      "http://127.0.0.1:5173/api/v1/accounts",
+      {
+        headers: { Origin: "https://evil.example" },
+        data: {
+          name: "CSRFBlocked",
+          type: "cash",
+          icon: "💵",
+          initial_balance: "10.00",
+        },
+      }
+    );
+    expect(evilProxyRes.status()).toBe(403);
   });
 });

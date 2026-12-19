@@ -1,5 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,6 +11,20 @@ from app.api.v1 import api_router
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, engine
 from app.core.redis import close_redis_client, get_redis_client
+
+_UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _normalize_origin(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    cleaned = raw.strip().rstrip("/").lower()
+    if not cleaned or cleaned == "null":
+        return None
+    parts = urlsplit(cleaned)
+    if not parts.scheme or not parts.netloc:
+        return None
+    return f"{parts.scheme}://{parts.netloc}".lower()
 
 
 @asynccontextmanager
@@ -46,8 +61,38 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    allowed_origins = {
+        norm for origin in settings.CORS_ORIGINS if (norm := _normalize_origin(origin))
+    }
+
     @app.middleware("http")
-    async def add_security_headers(request: Request, call_next) -> Response:
+    async def add_security_and_csrf_headers(request: Request, call_next) -> Response:
+        if request.method in _UNSAFE_METHODS:
+            raw_origin = request.headers.get("origin")
+            has_auth_cookie = bool(
+                request.cookies.get(settings.ACCESS_COOKIE_NAME)
+                or request.cookies.get(settings.REFRESH_COOKIE_NAME)
+            )
+            rejected_detail: str | None = None
+            if raw_origin is not None:
+                origin = _normalize_origin(raw_origin)
+                if origin is None or origin not in allowed_origins:
+                    rejected_detail = "Untrusted request origin."
+            elif has_auth_cookie:
+                referer_origin = _normalize_origin(request.headers.get("referer"))
+                if referer_origin is None or referer_origin not in allowed_origins:
+                    rejected_detail = "Missing or untrusted request origin."
+
+            if rejected_detail is not None:
+                resp = JSONResponse(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    content={"detail": rejected_detail},
+                )
+                resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+                resp.headers.setdefault("X-Frame-Options", "DENY")
+                resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+                return resp
+
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
