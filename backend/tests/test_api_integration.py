@@ -910,8 +910,11 @@ async def test_account_deletion_completeness_and_redis_cleanup(
     ok = await client.post("/api/v1/users/me/delete", json={"current_password": "StrongPass#2026"})
     assert ok.status_code == 200
     assert await redis.get(f"vyaya:pwd_reset:{uid}") is None, (
-        "Bug: delete_me deleted vyaya:otp:reset:{uid} instead of vyaya:pwd_reset:{uid}!"
+        "Bug: delete_me left vyaya:pwd_reset:{uid} behind!"
     )
+    assert await redis.get(f"vyaya:pwd_reset_cooldown:{uid}") is None
+    assert await redis.get(f"vyaya:pwd_reset_hourly:{uid}") is None
+    assert await redis.get(f"vyaya:otp_resend_hourly:{uid}") is None
 
 
 @pytest.mark.asyncio

@@ -196,3 +196,18 @@ async def verify_user_otp(
         )
 
     await redis.delete(key, _otp_cooldown_key(user_id, purpose))
+
+
+async def clear_user_otp_keys(
+    redis: aioredis.Redis,
+    user_id: uuid.UUID | str,
+) -> None:
+    """Delete all signup/reset OTP, cooldown, and hourly counter keys for a user."""
+    await redis.delete(
+        _otp_key(user_id, "signup"),
+        _otp_key(user_id, "reset"),
+        _otp_cooldown_key(user_id, "signup"),
+        _otp_cooldown_key(user_id, "reset"),
+        _otp_hourly_key(user_id, "signup"),
+        _otp_hourly_key(user_id, "reset"),
+    )

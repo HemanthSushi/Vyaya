@@ -23,7 +23,11 @@ from app.schemas.user import (
 )
 from app.services.auth_service import _issue_token_pair, revoke_refresh_session
 from app.services.currency_service import get_supported_currencies
-from app.services.otp_service import issue_and_send_otp, verify_user_otp
+from app.services.otp_service import (
+    clear_user_otp_keys,
+    issue_and_send_otp,
+    verify_user_otp,
+)
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -154,12 +158,7 @@ async def delete_me(
 
     refresh_token = request.cookies.get(settings.REFRESH_COOKIE_NAME)
     await revoke_refresh_session(redis=redis, refresh_token=refresh_token)
-    await redis.delete(
-        f"vyaya:otp:signup:{current_user.id}",
-        f"vyaya:otp:reset:{current_user.id}",
-        f"vyaya:otp_cooldown:signup:{current_user.id}",
-        f"vyaya:otp_cooldown:reset:{current_user.id}",
-    )
+    await clear_user_otp_keys(redis=redis, user_id=current_user.id)
 
     # Delete transactions before categories to satisfy category_id RESTRICT FK
     await db.execute(delete(Transaction).where(Transaction.user_id == current_user.id))

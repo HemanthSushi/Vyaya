@@ -148,7 +148,9 @@ async def test_delete_me_verifies_password_and_clears_data() -> None:
             self.committed = True
 
     redis = FakeRedis()
-    await redis.set(f"vyaya:otp:reset:{user_id}", "stub", ex=60)
+    await redis.set(f"vyaya:pwd_reset:{user_id}", "stub", ex=60)
+    await redis.set(f"vyaya:pwd_reset_cooldown:{user_id}", "1", ex=60)
+    await redis.set(f"vyaya:pwd_reset_hourly:{user_id}", "1", ex=60)
     request = SimpleNamespace(cookies={})
 
     db_wrong = FakeDB()
@@ -178,7 +180,9 @@ async def test_delete_me_verifies_password_and_clears_data() -> None:
     assert result.message == "Account deleted successfully."
     assert db_ok.committed is True
     assert db_ok.executed_tables == ["transactions", "accounts", "categories", "users"]
-    assert await redis.get(f"vyaya:otp:reset:{user_id}") is None
+    assert await redis.get(f"vyaya:pwd_reset:{user_id}") is None
+    assert await redis.get(f"vyaya:pwd_reset_cooldown:{user_id}") is None
+    assert await redis.get(f"vyaya:pwd_reset_hourly:{user_id}") is None
     set_cookie_headers = resp.headers.getlist("set-cookie")
     assert any("vyaya_access" in h for h in set_cookie_headers)
     assert any("vyaya_refresh" in h for h in set_cookie_headers)
