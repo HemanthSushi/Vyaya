@@ -82,11 +82,17 @@ def _client_ip(request: Request) -> str:
 @router.post("/signup", response_model=SignUpResponse, status_code=status.HTTP_201_CREATED)
 async def signup(
     payload: SignUpRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ) -> SignUpResponse:
     """Register a new user and send a 6-digit email verification OTP via Brevo."""
-    user = await register_user(db=db, redis=redis, payload=payload)
+    user = await register_user(
+        db=db,
+        redis=redis,
+        payload=payload,
+        client_ip=_client_ip(request),
+    )
     return SignUpResponse(
         message="Verification code sent to your email.",
         email=user.email,

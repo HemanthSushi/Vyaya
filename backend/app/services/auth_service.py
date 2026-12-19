@@ -68,8 +68,17 @@ async def register_user(
     db: AsyncSession,
     redis: aioredis.Redis,
     payload: SignUpRequest,
+    client_ip: str = "unknown",
 ) -> User:
     """Create a pending unverified user (or refresh an unverified one) and email an OTP."""
+    await enforce_rate_limit(
+        redis,
+        key=f"vyaya:signup_rl:{client_ip}",
+        limit=10,
+        window_seconds=900,
+        detail="Too many signup attempts. Please try again in 15 minutes.",
+    )
+
     username = payload.username.strip().lower()
     email = payload.email.strip().lower()
     mobile_number = normalize_mobile_number(payload.mobile_number)
@@ -83,14 +92,15 @@ async def register_user(
     )
     existing_users = list((await db.scalars(existing_stmt)).all())
 
+    conflict_exc = HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="An account with those details already exists. Please sign in or reset your password.",
+    )
+
     pending_same_email: User | None = None
     for existing in existing_users:
         if existing.is_verified:
-            if existing.email == email:
-                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email is already registered.")
-            if existing.username == username:
-                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username is already taken.")
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Mobile number is already registered.")
+            raise conflict_exc
 
         if existing.email == email:
             pending_same_email = existing
@@ -98,10 +108,7 @@ async def register_user(
     if pending_same_email is not None:
         for existing in existing_users:
             if existing.id != pending_same_email.id:
-                if existing.username == username:
-                    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username is already taken.")
-                if existing.mobile_number == mobile_number:
-                    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Mobile number is already registered.")
+                raise conflict_exc
 
         pending_same_email.username = username
         pending_same_email.fullname = payload.fullname.strip()
@@ -110,10 +117,7 @@ async def register_user(
         user = pending_same_email
     else:
         if existing_users:
-            existing = existing_users[0]
-            if existing.username == username:
-                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username is already taken.")
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Mobile number is already registered.")
+            raise conflict_exc
 
         user = User(
             username=username,

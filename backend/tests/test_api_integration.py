@@ -170,8 +170,8 @@ async def test_signin_identifiers_rate_limit_and_enumeration(
     )
     await client.post("/api/v1/auth/logout")
 
-    # Duplicate verified signup leaks specific conflicting field (409)
-    dup = await client.post(
+    # Duplicate verified signup must NOT leak which exact field (username vs email vs mobile) conflicted
+    dup_username = await client.post(
         "/api/v1/auth/signup",
         json={
             "username": "enum_user",
@@ -181,7 +181,57 @@ async def test_signin_identifiers_rate_limit_and_enumeration(
             "password": "Password@123",
         },
     )
-    assert dup.status_code == 409
+    dup_email = await client.post(
+        "/api/v1/auth/signup",
+        json={
+            "username": "other_user",
+            "fullname": "Other",
+            "email": "enum@example.com",
+            "mobile_number": "+919333333333",
+            "password": "Password@123",
+        },
+    )
+    dup_mobile = await client.post(
+        "/api/v1/auth/signup",
+        json={
+            "username": "other_user_2",
+            "fullname": "Other",
+            "email": "other2@example.com",
+            "mobile_number": "+919222222222",
+            "password": "Password@123",
+        },
+    )
+    assert dup_username.status_code == 409
+    assert dup_email.status_code == 409
+    assert dup_mobile.status_code == 409
+    assert dup_username.json() == dup_email.json() == dup_mobile.json()
+
+    # IP rate limiting on /auth/signup (>10 attempts -> 429)
+    for idx in range(10):
+        probe = await client.post(
+            "/api/v1/auth/signup",
+            headers={"X-Forwarded-For": "203.0.113.55"},
+            json={
+                "username": "enum_user",
+                "fullname": "Probe",
+                "email": f"probe{idx}@example.com",
+                "mobile_number": f"+9193333333{idx:02d}",
+                "password": "Password@123",
+            },
+        )
+        assert probe.status_code == 409
+    signup_rl = await client.post(
+        "/api/v1/auth/signup",
+        headers={"X-Forwarded-For": "203.0.113.55"},
+        json={
+            "username": "enum_user",
+            "fullname": "Probe",
+            "email": "probe99@example.com",
+            "mobile_number": "+919333333399",
+            "password": "Password@123",
+        },
+    )
+    assert signup_rl.status_code == 429
 
     # Forgot-password must return uniform 200 for existing and non-existing email
     fp_exist = await client.post("/api/v1/auth/forgot-password", json={"email": "enum@example.com"})
