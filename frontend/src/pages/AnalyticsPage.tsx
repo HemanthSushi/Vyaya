@@ -134,7 +134,7 @@ export function AnalyticsPage() {
         </h1>
 
         <div className="mt-1 flex items-center gap-2">
-          <p className="text-xs font-medium text-neutral-400 dark:text-zinc-500">
+          <p className="text-xs font-medium text-neutral-500 dark:text-zinc-400">
             {periodHeading}
           </p>
 
@@ -142,14 +142,14 @@ export function AnalyticsPage() {
             <span
               className={`inline-flex items-center gap-1 text-xs font-semibold tabular-nums ${
                 isDecrease
-                  ? "text-emerald-500 dark:text-emerald-400"
+                  ? "text-emerald-700 dark:text-emerald-400"
                   : "text-neutral-600 dark:text-zinc-300"
               }`}
             >
               <span
                 className={`inline-flex h-4 w-4 items-center justify-center rounded-full ${
                   isDecrease
-                    ? "bg-emerald-500/15 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400"
+                    ? "bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400"
                     : "bg-neutral-200 text-neutral-700 dark:bg-zinc-800 dark:text-zinc-300"
                 }`}
               >
@@ -197,7 +197,7 @@ export function AnalyticsPage() {
                 className={`rounded-xl px-3.5 py-1.5 text-xs transition ${
                   active
                     ? "border border-neutral-200/80 bg-white font-semibold text-neutral-950 shadow-2xs dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
-                    : "font-medium text-neutral-400 hover:text-neutral-700 dark:text-zinc-500 dark:hover:text-zinc-300"
+                    : "font-medium text-neutral-500 hover:text-neutral-800 dark:text-zinc-400 dark:hover:text-zinc-300"
                 }`}
               >
                 {p.label}
@@ -230,7 +230,7 @@ export function AnalyticsPage() {
       {/* Category Breakdown List */}
       <div className="mt-2">
         {!isLoading && data && data.categories.length === 0 && (
-          <p className="py-10 text-center text-sm text-neutral-400 dark:text-zinc-500">
+          <p className="py-10 text-center text-sm text-neutral-500 dark:text-zinc-400">
             No expenses recorded for {data.period_label.toLowerCase()}.
           </p>
         )}
@@ -258,7 +258,7 @@ export function AnalyticsPage() {
                     <p className="truncate text-[15px] font-medium text-neutral-950 dark:text-zinc-50">
                       {cat.name}
                     </p>
-                    <p className="mt-0.5 text-xs text-neutral-400 dark:text-zinc-500">
+                    <p className="mt-0.5 text-xs text-neutral-500 dark:text-zinc-400">
                       {cat.entry_count}{" "}
                       {cat.entry_count === 1 ? "entry" : "entries"}
                     </p>
@@ -268,7 +268,7 @@ export function AnalyticsPage() {
                     <p className="text-[15px] font-medium tabular-nums text-neutral-950 dark:text-zinc-50">
                       {formatMoney(cat.total_primary, primaryCurrency)}
                     </p>
-                    <p className="mt-0.5 text-xs tabular-nums text-neutral-400 dark:text-zinc-500">
+                    <p className="mt-0.5 text-xs tabular-nums text-neutral-500 dark:text-zinc-400">
                       {formatMoney(cat.total_secondary, secondaryCurrency)}
                     </p>
                   </div>

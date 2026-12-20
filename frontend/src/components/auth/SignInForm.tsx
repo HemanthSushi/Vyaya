@@ -71,11 +71,11 @@ export function SignInForm({
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
       <div>
-        <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-400 dark:text-zinc-500">
+        <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-500 dark:text-zinc-400">
           Username, email, or mobile
         </label>
         <div className="group relative">
-          <UserIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400 transition-colors group-focus-within:text-neutral-900 dark:text-zinc-500 dark:group-focus-within:text-zinc-100" />
+          <UserIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500 transition-colors group-focus-within:text-neutral-900 dark:text-zinc-400 dark:group-focus-within:text-zinc-100" />
           <input
             type="text"
             autoComplete="username"
@@ -85,7 +85,7 @@ export function SignInForm({
           />
         </div>
         {errors.identifier && (
-          <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">
+          <p className="mt-1.5 text-xs text-red-700 dark:text-red-400">
             {errors.identifier.message}
           </p>
         )}
@@ -93,19 +93,19 @@ export function SignInForm({
 
       <div>
         <div className="mb-1.5 flex items-center justify-between">
-          <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-400 dark:text-zinc-500">
+          <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-500 dark:text-zinc-400">
             Password
           </label>
           <button
             type="button"
             onClick={onForgotPassword}
-            className="text-xs font-medium text-neutral-500 transition hover:text-neutral-950 dark:text-zinc-400 dark:hover:text-zinc-100"
+            className="text-xs font-medium text-neutral-600 transition hover:text-neutral-950 dark:text-zinc-400 dark:hover:text-zinc-100"
           >
             Forgot password?
           </button>
         </div>
         <div className="group relative">
-          <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400 transition-colors group-focus-within:text-neutral-900 dark:text-zinc-500 dark:group-focus-within:text-zinc-100" />
+          <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500 transition-colors group-focus-within:text-neutral-900 dark:text-zinc-400 dark:group-focus-within:text-zinc-100" />
           <input
             type={showPassword ? "text" : "password"}
             autoComplete="current-password"
@@ -117,20 +117,20 @@ export function SignInForm({
             type="button"
             onClick={() => setShowPassword((prev) => !prev)}
             aria-label={showPassword ? "Hide password" : "Show password"}
-            className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-neutral-400 transition hover:text-neutral-700 dark:text-zinc-500 dark:hover:text-zinc-200"
+            className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-neutral-500 transition hover:text-neutral-700 dark:text-zinc-400 dark:hover:text-zinc-200"
           >
             {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
           </button>
         </div>
         {errors.password && (
-          <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">
+          <p className="mt-1.5 text-xs text-red-700 dark:text-red-400">
             {errors.password.message}
           </p>
         )}
       </div>
 
       {serverError && (
-        <div className="rounded-2xl border border-red-200/70 bg-red-50/90 px-4 py-3 text-xs font-medium text-red-600 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-400">
+        <div className="rounded-2xl border border-red-200/70 bg-red-50/90 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-400">
           {serverError}
         </div>
       )}

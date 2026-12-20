@@ -94,11 +94,11 @@ export function SignUpForm({ onOtpSent }: SignUpFormProps) {
   };
 
   const inputCls =
-    "h-10 w-full rounded-xl border border-neutral-200/80 bg-neutral-50/75 pl-9 pr-3 text-[14px] text-neutral-950 placeholder:text-neutral-400 transition-all focus:border-neutral-950 focus:bg-white focus:outline-none focus:ring-4 focus:ring-neutral-950/[0.06] dark:border-zinc-800/90 dark:bg-zinc-900/75 dark:text-zinc-50 dark:placeholder:text-zinc-500 dark:focus:border-zinc-200 dark:focus:bg-zinc-900 dark:focus:ring-zinc-100/[0.08]";
+    "h-10 w-full rounded-xl border border-neutral-200/80 bg-neutral-50/75 pl-9 pr-3 text-[14px] text-neutral-950 placeholder:text-neutral-500 transition-all focus:border-neutral-950 focus:bg-white focus:outline-none focus:ring-4 focus:ring-neutral-950/[0.06] dark:border-zinc-800/90 dark:bg-zinc-900/75 dark:text-zinc-50 dark:placeholder:text-zinc-400 dark:focus:border-zinc-200 dark:focus:bg-zinc-900 dark:focus:ring-zinc-100/[0.08]";
   const labelCls =
-    "mb-1 block text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-400 dark:text-zinc-500";
+    "mb-1 block text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-500 dark:text-zinc-400";
   const iconCls =
-    "pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400 transition-colors group-focus-within:text-neutral-900 dark:text-zinc-500 dark:group-focus-within:text-zinc-100";
+    "pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500 transition-colors group-focus-within:text-neutral-900 dark:text-zinc-400 dark:group-focus-within:text-zinc-100";
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-2.5" noValidate>
@@ -204,7 +204,7 @@ export function SignUpForm({ onOtpSent }: SignUpFormProps) {
             type="button"
             onClick={() => setShowPassword((prev) => !prev)}
             aria-label={showPassword ? "Hide password" : "Show password"}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-neutral-400 transition hover:text-neutral-700 dark:text-zinc-500 dark:hover:text-zinc-200"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-neutral-500 transition hover:text-neutral-700 dark:text-zinc-400 dark:hover:text-zinc-200"
           >
             {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
           </button>

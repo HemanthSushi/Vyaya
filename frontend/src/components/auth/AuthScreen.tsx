@@ -45,7 +45,7 @@ export function AuthScreen() {
             />
           </div>
 
-          <p className="mt-2 text-[10px] font-semibold uppercase tracking-[0.36em] text-neutral-400 dark:text-zinc-500">
+          <p className="mt-2 text-[10px] font-semibold uppercase tracking-[0.36em] text-neutral-500 dark:text-zinc-400">
             Vyaya
           </p>
 
@@ -80,7 +80,7 @@ export function AuthScreen() {
                     className={`relative z-10 h-9 rounded-xl text-xs font-semibold tracking-tight transition-colors ${
                       active
                         ? "text-neutral-950 dark:text-zinc-50"
-                        : "text-neutral-500 hover:text-neutral-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+                        : "text-neutral-600 hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-zinc-200"
                     }`}
                   >
                     {active && (
@@ -136,7 +136,7 @@ export function AuthScreen() {
         </div>
       </div>
 
-      <footer className="py-3 text-center text-[11px] font-semibold uppercase tracking-[0.28em] text-neutral-400 dark:text-zinc-500">
+      <footer className="py-3 text-center text-[11px] font-semibold uppercase tracking-[0.28em] text-neutral-500 dark:text-zinc-400">
         Studio HS
       </footer>
     </main>

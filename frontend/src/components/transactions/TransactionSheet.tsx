@@ -338,7 +338,7 @@ function TransactionSheetBody({
                   }`}
                 >
                   <span>{txType}</span>
-                  <ChevronDown className="h-3.5 w-3.5 text-neutral-400 dark:text-zinc-500" />
+                  <ChevronDown className="h-3.5 w-3.5 text-neutral-500 dark:text-zinc-400" />
                 </button>
 
                 <div className="flex w-16 justify-end">
@@ -362,13 +362,13 @@ function TransactionSheetBody({
 
               {/* Center Live Dual-Currency Display + Swap Button */}
               <div className="relative flex flex-1 flex-col items-center justify-center px-5">
-                <p className="text-base font-normal text-neutral-400 tabular-nums dark:text-zinc-500">
+                <p className="text-base font-normal text-neutral-500 tabular-nums dark:text-zinc-400">
                   {formatMoney(convertedPreview, targetCurrency)}
                 </p>
 
                 <div className="mt-2 flex flex-col items-center">
                   <div className="inline-flex items-start justify-center tabular-nums">
-                    <span className="mt-1.5 mr-0.5 text-xl font-normal text-neutral-400 dark:text-zinc-500">
+                    <span className="mt-1.5 mr-0.5 text-xl font-normal text-neutral-500 dark:text-zinc-400">
                       {getCurrencySymbol(inputCurrency)}
                     </span>
                     <span
@@ -397,8 +397,8 @@ function TransactionSheetBody({
               {/* Bottom Controls + Keypad */}
               <div>
                 {/* Date/Time & Inline Add Note */}
-                <div className="flex items-center justify-center gap-1.5 px-5 pb-3 text-xs text-neutral-400 dark:text-zinc-500">
-                  <label className="relative shrink-0 cursor-pointer hover:text-neutral-600 dark:hover:text-zinc-300">
+                <div className="flex items-center justify-center gap-1.5 px-5 pb-3 text-xs text-neutral-500 dark:text-zinc-400">
+                  <label className="relative shrink-0 cursor-pointer hover:text-neutral-700 dark:hover:text-zinc-300">
                     <span>{formatReadableDateTime(dateTimeLocal)}</span>
                     <input
                       type="datetime-local"
@@ -416,7 +416,7 @@ function TransactionSheetBody({
                     maxLength={280}
                     placeholder="Add Note"
                     size={Math.max(8, Math.min(24, note.length || 8))}
-                    className="bg-transparent text-xs text-neutral-700 placeholder:text-neutral-400 focus:outline-none dark:text-zinc-200 dark:placeholder:text-zinc-500"
+                    className="bg-transparent text-xs text-neutral-700 placeholder:text-neutral-500 focus:outline-none dark:text-zinc-200 dark:placeholder:text-zinc-400"
                   />
                 </div>
 
@@ -432,7 +432,7 @@ function TransactionSheetBody({
                         ? `${selectedAccount.icon} ${selectedAccount.name}`
                         : "No Account"}
                     </span>
-                    <span className="text-neutral-400 dark:text-zinc-500">→</span>
+                    <span className="text-neutral-500 dark:text-zinc-400">→</span>
                     <span className="truncate">
                       {selectedCategory
                         ? `${selectedCategory.emoji} ${selectedCategory.name}`

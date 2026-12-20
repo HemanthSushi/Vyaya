@@ -71,10 +71,11 @@ export function SettingsPage() {
             </div>
             {user?.is_verified && (
               <span
+                role="img"
                 aria-label="Verified account"
                 className="absolute -right-0.5 -bottom-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-[#111113] bg-[#38BDF8] text-white"
               >
-                <Check className="h-3 w-3" strokeWidth={3} />
+                <Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" />
               </span>
             )}
           </div>
@@ -108,7 +109,7 @@ export function SettingsPage() {
               <p className="text-[15px] font-medium text-neutral-950 dark:text-zinc-50">
                 Profile details
               </p>
-              <p className="mt-0.5 text-xs text-neutral-400 dark:text-zinc-500">
+              <p className="mt-0.5 text-xs text-neutral-500 dark:text-zinc-400">
                 Edit name &amp; password
               </p>
             </div>
@@ -129,7 +130,7 @@ export function SettingsPage() {
               <p className="text-[15px] font-medium text-neutral-950 dark:text-zinc-50">
                 Currencies
               </p>
-              <p className="mt-0.5 text-xs text-neutral-400 dark:text-zinc-500">
+              <p className="mt-0.5 text-xs text-neutral-500 dark:text-zinc-400">
                 {user?.primary_currency} → {user?.secondary_currency}
               </p>
             </div>
@@ -150,7 +151,7 @@ export function SettingsPage() {
               <p className="text-[15px] font-medium text-neutral-950 dark:text-zinc-50">
                 Accounts
               </p>
-              <p className="mt-0.5 text-xs text-neutral-400 dark:text-zinc-500">
+              <p className="mt-0.5 text-xs text-neutral-500 dark:text-zinc-400">
                 {accounts.length}{" "}
                 {accounts.length === 1 ? "account" : "accounts"}
                 {accounts.length > 0 &&
@@ -177,7 +178,7 @@ export function SettingsPage() {
               <p className="text-[15px] font-medium text-neutral-950 dark:text-zinc-50">
                 Categories
               </p>
-              <p className="mt-0.5 text-xs text-neutral-400 dark:text-zinc-500">
+              <p className="mt-0.5 text-xs text-neutral-500 dark:text-zinc-400">
                 {categories.length} active categories
               </p>
             </div>
@@ -190,7 +191,7 @@ export function SettingsPage() {
       <button
         type="button"
         onClick={() => void logout()}
-        className="mt-6 flex h-11 w-full items-center justify-center gap-2 bg-transparent text-sm font-semibold text-red-600 transition active:opacity-70 dark:text-red-400"
+        className="mt-6 flex h-11 w-full items-center justify-center gap-2 bg-transparent text-sm font-semibold text-red-700 transition active:opacity-70 dark:text-red-400"
       >
         <LogOut className="h-4 w-4" />
         Sign Out
@@ -200,14 +201,14 @@ export function SettingsPage() {
       <button
         type="button"
         onClick={() => setDeleteOpen(true)}
-        className="mt-1 flex h-9 w-full items-center justify-center gap-1.5 bg-transparent text-xs font-medium text-neutral-400 transition hover:text-red-600 active:opacity-70 dark:text-zinc-500 dark:hover:text-red-400"
+        className="mt-1 flex h-9 w-full items-center justify-center gap-1.5 bg-transparent text-xs font-medium text-neutral-500 transition hover:text-red-700 active:opacity-70 dark:text-zinc-400 dark:hover:text-red-400"
       >
         <Trash2 className="h-3.5 w-3.5" />
         Delete Account
       </button>
 
       <footer className="mt-8 text-center">
-        <p className="text-xs font-medium text-neutral-400 dark:text-zinc-500">
+        <p className="text-xs font-medium text-neutral-500 dark:text-zinc-400">
           Vyaya v{__APP_VERSION__}
         </p>
       </footer>

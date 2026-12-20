@@ -41,7 +41,7 @@ export function TransactionRow({
           <p className="truncate text-[15px] font-medium text-neutral-950 dark:text-zinc-50">
             {transaction.category_name}
           </p>
-          <p className="mt-0.5 truncate text-xs text-neutral-400 dark:text-zinc-500">
+          <p className="mt-0.5 truncate text-xs text-neutral-500 dark:text-zinc-400">
             {subtext}
           </p>
         </div>
@@ -50,7 +50,7 @@ export function TransactionRow({
           <p
             className={`text-[15px] font-medium tabular-nums ${
               isIncome
-                ? "text-emerald-500 dark:text-emerald-400"
+                ? "text-emerald-700 dark:text-emerald-400"
                 : "text-neutral-950 dark:text-zinc-50"
             }`}
           >
@@ -59,8 +59,8 @@ export function TransactionRow({
           <p
             className={`mt-0.5 text-xs tabular-nums ${
               isIncome
-                ? "text-emerald-500/80 dark:text-emerald-400/80"
-                : "text-neutral-400 dark:text-zinc-500"
+                ? "text-emerald-700 dark:text-emerald-400"
+                : "text-neutral-500 dark:text-zinc-400"
             }`}
           >
             {formatMoney(

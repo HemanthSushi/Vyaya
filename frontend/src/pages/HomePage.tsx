@@ -59,11 +59,11 @@ export function HomePage() {
 
       {/* Centered high-whitespace weekly total */}
       <header className="pt-8 pb-10 text-center">
-        <h1 className="text-xs font-medium text-neutral-400 dark:text-zinc-500">
+        <h1 className="text-xs font-medium text-neutral-500 dark:text-zinc-400">
           Spent this week
         </h1>
         <div className="mt-1.5 inline-flex items-start justify-center tracking-tight tabular-nums">
-          <span className="mt-1.5 mr-0.5 text-lg font-normal text-neutral-400 dark:text-zinc-500">
+          <span className="mt-1.5 mr-0.5 text-lg font-normal text-neutral-500 dark:text-zinc-400">
             {currencySymbol}
           </span>
           <NumberTicker
@@ -116,14 +116,14 @@ export function HomePage() {
             return (
               <div key={day.date}>
                 <div className="pl-11.5">
-                  <div className="flex items-center justify-between border-b border-neutral-100 pb-2 text-xs font-medium text-neutral-400 dark:border-zinc-800/80 dark:text-zinc-500">
+                  <div className="flex items-center justify-between border-b border-neutral-100 pb-2 text-xs font-medium text-neutral-500 dark:border-zinc-800/80 dark:text-zinc-400">
                     <span>{day.label}</span>
                     {dayExpense > 0 ? (
                       <span className="tabular-nums">
                         {formatMoney(dayExpense, primaryCurrency)}
                       </span>
                     ) : Number(day.income_total_primary) > 0 ? (
-                      <span className="tabular-nums text-emerald-500 dark:text-emerald-400">
+                      <span className="tabular-nums text-emerald-700 dark:text-emerald-400">
                         {formatMoney(day.income_total_primary, primaryCurrency)}
                       </span>
                     ) : null}

@@ -46,13 +46,13 @@ function ChartTooltip({
   const point = payload[0].payload;
   return (
     <div className="rounded-2xl bg-[#18181B] px-3 py-2 text-white shadow-lg dark:bg-zinc-100 dark:text-zinc-950">
-      <p className="text-[10px] font-medium uppercase tracking-wider text-neutral-400 dark:text-zinc-500">
+      <p className="text-[10px] font-medium uppercase tracking-wider text-neutral-300 dark:text-zinc-600">
         {point.label}
       </p>
       <p className="mt-0.5 text-xs font-semibold tabular-nums">
         {formatMoney(point.amount, primaryCurrency)}
       </p>
-      <p className="text-[10px] tabular-nums text-neutral-400 dark:text-zinc-500">
+      <p className="text-[10px] tabular-nums text-neutral-300 dark:text-zinc-600">
         ≈ {formatMoney(point.secondary, secondaryCurrency)}
       </p>
     </div>
