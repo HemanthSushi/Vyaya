@@ -33,23 +33,25 @@ export function AppShell() {
 
   return (
     <div className="mx-auto min-h-dvh w-full max-w-md bg-transparent">
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={activeTab}
-          initial={{ opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -4 }}
-          transition={{ duration: 0.14, ease: "easeOut" }}
-        >
-          {activeTab === "home" && <HomePage />}
-          {activeTab === "analytics" && (
-            <Suspense fallback={<Loader className="h-64 w-full" />}>
-              <AnalyticsPage />
-            </Suspense>
-          )}
-          {activeTab === "settings" && <SettingsPage />}
-        </motion.div>
-      </AnimatePresence>
+      <main>
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.14, ease: "easeOut" }}
+          >
+            {activeTab === "home" && <HomePage />}
+            {activeTab === "analytics" && (
+              <Suspense fallback={<Loader className="h-64 w-full" />}>
+                <AnalyticsPage />
+              </Suspense>
+            )}
+            {activeTab === "settings" && <SettingsPage />}
+          </motion.div>
+        </AnimatePresence>
+      </main>
 
       <BottomNav activeTab={activeTab} onChangeTab={handleTabChange} />
     </div>

@@ -59,9 +59,9 @@ export function HomePage() {
 
       {/* Centered high-whitespace weekly total */}
       <header className="pt-8 pb-10 text-center">
-        <p className="text-xs font-medium text-neutral-400 dark:text-zinc-500">
+        <h1 className="text-xs font-medium text-neutral-400 dark:text-zinc-500">
           Spent this week
-        </p>
+        </h1>
         <div className="mt-1.5 inline-flex items-start justify-center tracking-tight tabular-nums">
           <span className="mt-1.5 mr-0.5 text-lg font-normal text-neutral-400 dark:text-zinc-500">
             {currencySymbol}
