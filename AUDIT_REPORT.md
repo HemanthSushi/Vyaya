@@ -1,10 +1,11 @@
 # Vyaya — QA & Code Quality Audit Report
 
-**Audit Date:** 2026-12-13  
-**Scope:** Full-stack QA & static/security/performance review of `/backend` (FastAPI) and `/frontend` (React + TypeScript PWA)  
+**Original Audit Date:** 2026-12-13  
+**Remediation Completed:** 2026-12-20 (Branch: `fix/qa-remediation`, HEAD after final report commit)  
+**Scope:** Full-stack QA & static/security/performance review + full remediation of `/backend` (FastAPI) and `/frontend` (React + TypeScript PWA)  
 **Test Environment:** Isolated WSL2 local PostgreSQL 16 (`vyaya_qa`, `vyaya_qa_pytest`), local Redis 7 (`127.0.0.1:6379`), `OTP_PROVIDER=console` (`.env` remote Supabase/Upstash/Brevo services were never touched).  
-**Verdict:** **Needs Work** — Core architecture, UI polish, and read performance are strong, but a critical regression in transaction mutations (`selectinload` `NameError` returning HTTP `500`), a currency-mixing bug in account balances, session/cache invalidation gaps, and failing lint/type checks block production release until remediated.  
-**Overall Health Score:** **6.6 / 10**
+**Verdict:** **Ready for Staging / Production Deployment** (subject to smoke-testing remote Supabase/Upstash/Brevo credentials via `.env` on staging). All 20 identified findings (`C-1`–`C-2`, `H-1`–`H-3`, `H-4` reclassified Medium, `M-1`–`M-7`, `L-1`–`L-4`, plus newly discovered `N-1`–`N-3`) are fixed with regression tests passing.  
+**Overall Health Score:** **9.1 / 10** *(up from 6.6 / 10 baseline)*
 
 ---
 
@@ -28,35 +29,54 @@
 
 ---
 
-## 2. Phase 1 Baseline & Static Analysis Summary
+## 2. Verification Summary (Baseline vs. Post-Remediation)
 
-| Check | Result | Notes / Details |
+| Check | Baseline Result | Post-Remediation Result |
 | :--- | :--- | :--- |
-| **Alembic Migrations (`alembic upgrade head`)** | **Passed** | `0001_initial_schema` → `0002_add_account_balance` → `0003_add_last_login` cleanly applied on local `vyaya_qa` & `vyaya_qa_pytest`. |
-| **Demo Seeder (`python -m scripts.seed_demo`)** | **Passed** | Seeded `vyaya_demo` (`160` UTC/IST days, `1,385` transactions, `4` accounts, `13` categories). |
-| **Baseline `pytest`** | **12 passed** | `58%` line coverage across `1,970` statements prior to adding integration suite. |
-| **`ruff check app tests scripts`** | **Failed (91 errors)** | Includes **3 critical `F821 Undefined name 'selectinload'`** errors in `transaction_service.py`, `B008` FastAPI `Depends`/`Query` style alerts, `I001` import sorting, `FURB157`, `B017`. |
-| **`mypy app --ignore-missing-imports`** | **Failed (23 errors in 4 files)** | `transaction_service.py` (3), `deps.py` (1), `analytics_service.py` (7), `auth.py` (12 cookie kwargs typing). |
-| **`bandit -r app`** | **0 High / 0 Medium** | `7` Low findings (`B105` default dev secret constant, `B106` `"access"`/`"refresh"`, `B110` `try/except/pass` in `main.py`, `B406` `xml.sax.saxutils.escape` in `pdf_service.py`, `B101` `assert` in `transaction_service.py`). |
-| **`vulture app --min-confidence 80`** | **19 items (false positives)** | All 19 are Pydantic `@field_validator` `cls` arguments (`unused variable 'cls'`). |
-| **`pip-audit`** | **0 App CVEs** | `12` known CVEs in `pip 25.1.1` build tool itself (`vyaya-backend` local editable skipped). |
-| **`tsc --noEmit`** | **Passed (0 errors)** | Strict TypeScript compilation clean. |
-| **`npm run build`** | **Passed** | `dist/` built cleanly with Workbox SW (`10` precached entries, `991.58 kB` single JS chunk). |
-| **`npm run lint` (ESLint)** | **Failed (9 errors)** | `7` `react-hooks/set-state-in-effect` errors (`CurrencySheet`, `DeleteAccountSheet`, `ProfileDetailsSheet`, `TransactionSheet`, `AnalyticsPage`, `particles.tsx`), `2` `no-useless-assignment` errors (`api.ts:100,134`). |
-| **`npm audit`** | **4 vulnerabilities** | `1` High (`zod <4.6.6` memory exhaustion), `3` Moderate (`glob`, `minimatch` via `workbox-build`). |
-| **`jscpd` Duplication Scan** | **28 clones (2.95%)** | `314` duplicated lines across `75` files (notably repeated currency/amount resolution helpers and `api.ts` JSON error parsing). |
-| **Frontend Dead-File Scan** | **1 unused file** | `frontend/src/components/ui/floating-dock.tsx` is unreferenced anywhere in `src/`. |
-| **Secret Scan (Tracked + Full Git Log)** | **Clean (4 template hits only)** | Scanned `110` tracked files + all git commits (`ed6cbb5`, `eec8333`, `f68a675`). Only placeholder `postgresql+asyncpg://postgres:postgres@localhost:5432/vyaya` in `.env.example` and `config.py:24`. `.env` is untracked and gitignored. |
+| **Alembic Migrations (`alembic upgrade head`)** | Passed (`0001`–`0003`) | **Passed** (`0001`–`0005`, adding `accounts.currency` + `users.token_version`) |
+| **Demo Seeder (`python -m scripts.seed_demo`)** | Passed (`160` days, `1,385` tx) | **Passed** (`160` days, `1,371` tx for `2026-12-20`; refuses `ENVIRONMENT=production` without `--allow-production`) |
+| **`pytest --cov=app --cov-report=term-missing`** | 20 passed, 6 failed (73% cov) | **29 passed, 0 failed** (**79%** coverage: `2,104` stmts, `433` missed) |
+| **`ruff check app tests scripts`** | Failed (91 errors) | **Passed (0 errors)** |
+| **`mypy app --ignore-missing-imports`** | Failed (23 errors in 4 files) | **Passed (0 errors across 42 source files)** |
+| **`bandit -r app`** | 0 High / 0 Medium / 7 Low | **0 High / 0 Medium / 5 Low** (false-positive constant/kwarg strings & XML escaping helper) |
+| **`pip-audit`** | 0 App CVEs (12 CVEs in `pip 25.1.1`) | **Passed (0 vulnerabilities found)** |
+| **`npx tsc --noEmit`** | Passed (0 errors) | **Passed (0 errors)** |
+| **`npm run lint` (ESLint)** | Failed (9 errors) | **Passed (0 errors)** |
+| **`npx vitest run`** | 7 passed, 1 failed | **10 passed, 0 failed** |
+| **`npm run build`** | Passed (`991.58 kB` single chunk) | **Passed** (`AnalyticsPage` chunk `401.30 kB`, initial `index` chunk `622.64 kB`, 11 PWA precache entries `1050.34 KiB`) |
+| **`npm audit`** | 4 vulns (1 High `zod`, 3 Mod) | **0 runtime vulns** (`npm audit --omit=dev`: `0`); **5 dev build-time vulns** (`1` High `serialize-javascript`, `4` Moderate `glob` via `workbox-build` / `vite-plugin-pwa`) |
+| **`npx playwright test`** | 2 passed, 1 failed | **7 passed, 0 failed** (`vyaya.spec.ts` 3/3 + `gaps.spec.ts` 4/4 covering `axe-core`, `360px`/`390px`, OTP Auth E2E, and `vite preview` offline PWA) |
+| **Secret Scan (Tracked + Full Git Log)** | Clean (template placeholders only) | **Clean** |
 
 ---
 
-## 3. Phase 2 Test Suite Results
+## 3. Remediation Tracker (Status, Commits & Regression Tests)
 
-| Suite | Passed | Failed | Coverage / Scope |
-| :--- | :---: | :---: | :--- |
-| **`pytest` (`tests/test_auth.py`, `test_core_apis.py`, `test_api_integration.py`)** | **20** | **6** | **73%** statement coverage (`1,970` stmts, `523` missed). All 6 failures directly reproduce real bugs below. |
-| **`vitest` (`frontend/tests/components.test.tsx`)** | **7** | **1** | Component, hook rollback, validation, logout cache cleanup, and double-tap tests. The 1 failure reproduces double-tap Save submitting twice. |
-| **`playwright` (`frontend/e2e/vyaya.spec.ts`)** | **2** | **1** | Live Chromium E2E against `127.0.0.1:5173` + `127.0.0.1:8000` (`vyaya_qa`). The 1 failure reproduces `POST /transactions` HTTP `500` in browser. |
+| ID | Severity | Status | Commit | Regression Test / Verification |
+| :--- | :--- | :--- | :--- | :--- |
+| **C-1** | Critical | **Fixed** | `1b2d7cb` | `pytest`: `test_create_and_update_transaction_endpoint`; `Playwright`: `Add Transaction keypad persists expense via POST /transactions (C-1 regression)` |
+| **C-2** | Critical | **Fixed** | `6bef860` | `pytest`: `test_currency_change_mixed_currency_risk1`, `test_pdf_statement_pagination_and_currency_match` |
+| **H-1** | High | **Fixed** | `2207047` | `pytest`: `test_refresh_rotation_reuse_cors_and_session_invalidation_on_password_change` |
+| **H-2** | High | **Fixed** | `89f1b0f` | `pytest`: `test_cross_user_idor_and_multiworker_cache_bug`, `test_two_real_uvicorn_workers_cache_and_token_version` |
+| **H-3** | High | **Fixed** | `bfee625` | `Vitest`: `Risk 9 check: double-tapping Save in TransactionSheet must not submit twice` |
+| **H-4** | Medium *(reclassified)* | **Fixed** | `50aabcb` | `pytest`: `test_refresh_rotation_reuse_cors_and_session_invalidation_on_password_change`; `Playwright`: `C-1 regression` proxy `Origin` `403` check |
+| **M-1** | Medium | **Fixed** | `46088c8` | `pytest`: `test_account_deletion_completeness_and_redis_cleanup` |
+| **M-2** | Medium | **Fixed** | `7a86cd2` | `pytest`: `test_pdf_rupee_and_non_latin_glyph_preservation` |
+| **M-3** | Medium | **Fixed** | `5b208ab` | `pytest`: `test_signin_identifiers_rate_limit_and_enumeration` |
+| **M-4** | Medium | **Fixed** | `e7e9131` | `Vitest`: `M-4: Home Feed pagination beyond 60 entries` |
+| **M-5** | Medium | **Fixed** | `48e1408` | `Vitest`: `M-5: exact decimal input formatting & BigInt minor-unit arithmetic` |
+| **M-6** | Medium | **Fixed** | `1067cc0` | Verified 0 errors on `ruff`, `mypy`, `npm run lint`, and `tsc --noEmit` |
+| **M-7** | Medium | **Fixed** | `c38f690` | `pytest`: `test_seed_demo_refuses_production_without_override` |
+| **L-1** | Low | **Fixed** | `f1fb9b8` | `pip-audit` (`0` CVEs), `npm audit --omit=dev` (`0` runtime vulns; dev `workbox-build` transitive advisories noted) |
+| **L-2** | Low | **Fixed** | `7ab5a37` | `pytest`: `test_weekend_frankfurter_rate_stores_provider_date` |
+| **L-3** | Low | **Fixed** | `80d4ebf` | Verified unused `frontend/src/components/ui/floating-dock.tsx` removed |
+| **L-4** | Low | **Fixed** | `2066f36` | `vite build` lazy chunk (`AnalyticsPage` `401.30 kB`), `Bandit` (0 High / 0 Medium) |
+| **N-1** | High *(new)* | **Fixed** | `3049fa6` | `pytest`: `test_resolve_timezone_valid_and_invalid`, `test_invalid_timezone_and_dst_boundaries` |
+| **N-2** | Medium *(new)* | **Fixed** | `4856250` | `Playwright`: `Accessibility (axe-core), keyboard & Escape focus checks across Auth, Home, Sheet, Analytics & Settings` |
+| **N-3** | Medium *(new)* | **Fixed** | `36d28a0` | `Playwright`: `Accessibility (axe-core), keyboard & Escape focus checks across Auth, Home, Sheet, Analytics & Settings` |
+| **Gaps** | Test Suite | **Closed** | `f2a86c6` | `Playwright` (`gaps.spec.ts`): `axe-core` + `Tab`/`Escape` sheet checks, `360px`/`390px` viewports, Sign Up + OTP + Forgot Password browser E2E, `vite preview` offline PWA |
+
+*(Historical baseline findings recorded prior to remediation are preserved below for traceability.)*
 
 ---
 
@@ -98,7 +118,7 @@
 - **Impact:** Slow mobile devices or rapid taps can insert duplicate expense/income entries.
 - **Fix:** Guard `handleSave` with a synchronous `useRef` lock (`isSubmittingRef.current`) reset when `open` changes, and include `!createTx.isPending && !updateTx.isPending` in `canSave`.
 
-#### H-4. Cookie-authenticated state-changing endpoints lack CSRF protection (`OPTIONS` aside) — **Code reading only**
+#### H-4 (Reclassified Medium). Cookie-authenticated state-changing endpoints lack CSRF protection (`OPTIONS` aside) — **Code reading only → Fixed (`50aabcb`)**
 - **Location:** `backend/app/api/v1/auth.py:37-57`, `backend/app/core/config.py:108-114`, `backend/app/main.py:32-47`
 - **Evidence:** Authentication relies solely on `HttpOnly` cookies, `SameSite` defaults to `"lax"` (`"none"` configurable via `COOKIE_SAMESITE`), and there is no CSRF double-submit token or `Origin`/`Referer` enforcement middleware on `POST`/`PATCH`/`DELETE`. If `COOKIE_SAMESITE=none` is enabled for cross-origin Vercel→Render setups, every mutation endpoint becomes CSRF-vulnerable from third-party sites.
 - **Fix:** Enforce a strict `Origin`/`Referer` check against `CORS_ORIGINS` on state-changing cookie requests (or use `X-CSRF-Token` custom header validation).
@@ -168,80 +188,87 @@
 
 ---
 
-## 5. Risks 1–12 Checklist Summary
+### Newly Discovered During Remediation
 
-| # | Risk Area | Result / Finding |
-| :-: | :--- | :--- |
-| 1 | Primary currency switch totals | **FAIL (Critical C-2):** `/accounts` adds unconverted historical transactions 1:1 (`-1000 INR` became `-1000 EUR`); `pdf_service.py` adds mismatched `secondary_currency` totals (`Code reading only`). `/transactions` & `/analytics` convert via `get_exchange_rate`. |
-| 2 | Decimal end-to-end | **Partial (Medium M-5):** Backend uses `Decimal` (`Numeric(14,2/4)` + `ROUND_HALF_UP`). Frontend parses inputs & sums via IEEE-754 `Number()`. |
-| 3 | Exchange rate API down & weekends | **PASS / Minor (Low L-2):** Outage fallback (direct DB → inverted DB → `503`) verified by `pytest`. Weekend `rate_date` stored under `today_utc`. |
-| 4 | Timezones, DST & invalid `tz` | **PASS:** Verified `Invalid/Timezone_Name` returns HTTP `400` on `/transactions` and `/analytics`, and `America/New_York` DST succeeds. |
-| 5 | Cross-user IDOR | **PASS:** Verified User B receives `404` on User A's accounts/categories (`pytest`); `transactions` also filter by `Transaction.user_id == user.id`. |
-| 6 | OTP expiry, limits, resend, brute-force, enumeration | **Partial (Medium M-3):** 5-attempt lockout, resend counter reset, uniform forgot-password `200`, and login `429` lockout all passed. Signup `409` leaks existing email/username/mobile without IP rate limit. |
-| 7 | Refresh rotation, parallel 401s, CSRF/CORS, password change sessions | **FAIL (High H-1, High H-4):** Rotation + reuse rejection + untrusted CORS rejection passed; parallel 401 refresh lock (`api.ts:19-38`) verified by reading. **Old sessions survive password change/reset**, and no CSRF defense exists if `COOKIE_SAMESITE=none`. |
-| 8 | 30s multi-worker user cache | **FAIL (High H-2):** Verified another worker with populated `_user_cache` returns `200` for a deleted user. |
-| 9 | Optimistic rollback, double-tap Save, >60 items | **FAIL (High H-3, Medium M-4):** Optimistic rollback passed (`Vitest`). **Double-tap Save sends 2 `POST` calls**. Home Feed lacks pagination beyond 60 items (`weekly_spent` backend sum IS full-week). |
-| 10 | Post-logout leakage (SW, RQ, localStorage) | **PASS:** Verified `logout` clears `vyaya_user_hint` and React Query cache (`Vitest` & `Playwright`); Workbox `sw.js` uses `NetworkOnly` for `GET /api/.*` and excludes `/api` from navigation fallback. |
-| 11 | PDF `₹`, emoji, non-Latin, long ledgers | **FAIL (Medium M-2):** Multi-page `150`-row PDF renders cleanly (`>=2` pages), but `_pdf_safe_text` strips `₹` and non-Latin user names completely. |
-| 12 | Account deletion, archived history, demo creds | **Partial (Medium M-1, M-7):** Deleting user with transactions (`ON DELETE RESTRICT`) succeeds and archived accounts/categories remain visible in history; however `delete_me` leaves `vyaya:pwd_reset:*` Redis keys behind and `seed_demo.py` lacks a prod guard. |
+#### N-1 (High). Legacy IANA timezone aliases (`Asia/Calcutta`) crash `GET /analytics` with HTTP `500` on PostgreSQL (Risk 4) — **Reproduced → Fixed (`3049fa6`)**
+- **Location:** `backend/app/core/timezone.py:6-16`, `backend/app/services/analytics_service.py:190-208`
+- **How to Reproduce:** During browser E2E against Windows Chrome (`Intl.DateTimeFormat().resolvedOptions().timeZone` returns `"Asia/Calcutta"`), `GET /api/v1/analytics?period=week&offset=0&type=expense&tz=Asia%2FCalcutta` raised `asyncpg.exceptions.InvalidParameterValueError: time zone "Asia/Calcutta" not recognized` and returned HTTP `500`. `pg_timezone_names` on Ubuntu PostgreSQL (without `tzdata-legacy`) contains `Asia/Kolkata` but omits `101` legacy IANA link names such as `Asia/Calcutta` that Python's `zoneinfo` and Windows Chrome still emit.
+- **Impact:** Any user on Windows/Chromium in India (or other legacy IANA alias regions such as `Asia/Saigon`, `Europe/Kiev`, `US/Eastern`) receives a broken Analytics page (`500 Internal Server Error`) instead of period charts and breakdowns.
+- **Fix:** Canonicalize legacy IANA link names to their modern primary IANA zone identifiers inside `resolve_timezone()` (`backend/app/core/timezone.py`) before any Python `ZoneInfo` construction or PostgreSQL `timezone(zone.key, ...)` call.
+
+#### N-2 (Medium). Serious WCAG 2.1 AA `color-contrast` & `aria-prohibited-attr` violations across views — **Reproduced → Fixed (`4856250`)**
+- **Location:**
+  - `frontend/src/pages/SettingsPage.tsx:69-74` (`<span aria-label="Verified account">` without an ARIA role -> `aria-prohibited-attr`)
+  - `frontend/src/pages/SettingsPage.tsx:194` (`Sign Out` `text-red-600` < 4.5:1 on white background)
+  - `frontend/src/` muted copy using `text-neutral-400` (`#a1a1a1`, 2.58:1 contrast on `#ffffff`) and light gray pills across `AuthScreen.tsx`, `SignInForm.tsx`, `SignUpForm.tsx`, `HomePage.tsx`, `TransactionRow.tsx`, `TransactionSheet.tsx`, `AnalyticsPage.tsx`, `SettingsPage.tsx`
+- **How to Reproduce:** Verified via `@axe-core/playwright` (`gaps.spec.ts`): all 8 scanned screens/sheets failed WCAG AA `color-contrast`, and `Settings` failed `aria-prohibited-attr`.
+- **Impact:** Low-contrast labels, timestamps, secondary currency amounts, and disabled/secondary text fail WCAG 2.1 AA (4.5:1) legibility, and screen readers cannot reliably expose an `aria-label` on a generic `<span>`.
+- **Fix:** Add `role="img"` to the verified badge `<span>` (with `aria-hidden="true"` on the decorative icon), darken `Sign Out` to `text-red-700`, and shift light-mode muted text/inactive toggles from `text-neutral-400` (`#a1a1a1`) to `text-neutral-500`/`text-neutral-600` (`>= 4.5:1`).
+
+#### N-3 (Medium). Mobile pinch-zoom disabled (`meta-viewport`), missing `<main>` landmark, and missing `<h1>` on Home — **Reproduced → Fixed (`36d28a0`)**
+- **Location:** `frontend/index.html:7`, `frontend/src/components/layout/AppShell.tsx:32`, `frontend/src/pages/HomePage.tsx:62`
+- **How to Reproduce:** Verified via `@axe-core/playwright` (`gaps.spec.ts`): `meta[name="viewport"]` includes `maximum-scale=1.0, user-scalable=no` (`meta-viewport`), `AppShell` renders pages in a generic `<div>` without `<main>` (`landmark-one-main`, `region`), and `HomePage` uses `<p>Spent this week</p>` with no `<h1>` (`page-has-heading-one`).
+- **Impact:** Users needing browser zoom on mobile cannot pinch-zoom, and assistive technologies lack primary landmark (`<main>`) and top-level heading (`<h1>`) navigation on Home/Analytics/Settings.
+- **Fix:** Remove `maximum-scale=1.0, user-scalable=no` in `index.html`, wrap tab content inside `<main>` in `AppShell.tsx`, and use `<h1 ...>Spent this week</h1>` in `HomePage.tsx`.
 
 ---
 
-## 6. `README.md` Claims vs. Actual Code
+## 5. Risks 1–12 Checklist Summary (Post-Remediation)
+
+| # | Risk Area | Post-Remediation Status |
+| :-: | :--- | :--- |
+| 1 | Primary currency switch totals | **PASS (`C-2` fixed, `6bef860`):** `Account.currency` migrated (`0004`), foreign deltas + `initial_balance` convert via `get_exchange_rate`, and PDF secondary KPIs sum only matching `secondary_currency` totals. |
+| 2 | Decimal end-to-end | **PASS (`M-5` fixed, `48e1408`):** Backend uses `Decimal` + `ROUND_HALF_UP`; frontend uses exact string decimal formatting + `BigInt` minor-unit math (`currency.ts`). |
+| 3 | Exchange rate API down & weekends | **PASS (`L-2` fixed, `7ab5a37`):** Outage DB fallback verified, and weekend provider `rate_date` persisted accurately. |
+| 4 | Timezones, DST & invalid `tz` | **PASS (`N-1` fixed, `3049fa6`):** Invalid `tz` returns HTTP `400`; `America/New_York` DST + 101 legacy IANA aliases (`Asia/Calcutta` -> `Asia/Kolkata`) resolve consistently across Python and PostgreSQL. |
+| 5 | Cross-user IDOR | **PASS:** Verified User B receives `404` on User A's accounts/categories/transactions. |
+| 6 | OTP expiry, limits, resend, brute-force, enumeration | **PASS (`M-3` fixed, `5b208ab`):** Lockouts, cooldowns, uniform `409` on signup conflicts + IP signup rate limiting verified. |
+| 7 | Refresh rotation, parallel 401s, CSRF/CORS, password change sessions | **PASS (`H-1` & `H-4` fixed, `2207047`, `50aabcb`):** `token_version` invalidates prior sessions on password change/reset, and `Origin`/`Referer` middleware protects both direct and Vite/Vercel proxy mutations. |
+| 8 | 30s multi-worker user cache | **PASS (`H-2` fixed, `89f1b0f`):** Redis-backed user cache with deleted tombstones verified across two real `uvicorn` processes. |
+| 9 | Optimistic rollback, double-tap Save, >60 items | **PASS (`H-3` & `M-4` fixed, `bfee625`, `e7e9131`):** Sync `submitLockRef` prevents double-submit, and `"Show earlier entries"` paginates past 60 entries. |
+| 10 | Post-logout leakage (SW, RQ, localStorage) | **PASS:** Logout clears local hint + React Query cache; Workbox keeps `/api/.*` `NetworkOnly`. |
+| 11 | PDF `₹`, emoji, non-Latin, long ledgers | **PASS (`M-2` fixed, `7a86cd2`):** Bundled `DejaVuSans` TTFonts preserve `₹` and non-Latin text; multi-page ledgers paginate cleanly. |
+| 12 | Account deletion, archived history, demo creds | **PASS (`M-1` & `M-7` fixed, `46088c8`, `c38f690`):** Deletion clears auth cache + all OTP/hourly Redis keys; `seed_demo.py` refuses `ENVIRONMENT=production`. |
+
+---
+
+## 6. `README.md` Claims vs. Actual Code (Verified)
 
 | `README.md` Claim | Reality in Code | Status |
 | :--- | :--- | :--- |
-| `README.md:130` — Health endpoint `GET /health/live` | Implemented as `GET /health` in `backend/app/main.py:61` (`/health/live` returns `404`!) | **Mismatch** |
-| `README.md:102` — Redis OTP key `vyaya:otp:{purpose}:{user_id}` | `otp_service.py:23-25` actually uses `vyaya:otp:{user_id}` (`signup`) and `vyaya:pwd_reset:{user_id}` (`reset`) | **Mismatch** |
-| `README.md:106` — Revokes refresh/OTP Redis keys on `delete_me` | `users.py:134-139` tries `vyaya:otp:reset:{id}`, failing to delete `vyaya:pwd_reset:{id}` and hourly rate keys | **Mismatch** |
-| `README.md:9` — Root `frontend/vercel.json` destination `https://vyaya-api.onrender.com` | Verified in `frontend/vercel.json:6` | **Matches** |
-| `README.md:119-122` — SQL-side aggregations & `joinedload` / `window` counts | Verified in `accounts.py`, `transaction_service.py`, `analytics_service.py` (though `selectinload` remains unimported on lines `341,358,410`) | **Mostly matches** |
+| `README.md` — Health endpoint `GET /health` | Fixed (`c38f690`): matches `backend/app/main.py` | **Matches** |
+| `README.md` — Redis OTP keys `vyaya:otp:{user_id}` / `vyaya:pwd_reset:{user_id}` | Fixed (`c38f690`): matches `otp_service.py` and `delete_me` cleanup (`clear_user_otp_keys`) | **Matches** |
+| `README.md` — Redis user auth cache + production demo guard | Fixed (`c38f690`, `89f1b0f`) | **Matches** |
+| `README.md` — Root `frontend/vercel.json` destination `https://vyaya-api.onrender.com` | Verified in `frontend/vercel.json:6` | **Matches** |
+| `README.md` — SQL-side aggregations & `joinedload` / `window` counts | Verified (`selectinload` replaced with `joinedload` in `1b2d7cb`) | **Matches** |
 
 ---
 
-## 7. Code Quality Audit Scorecard
+## 7. Code Quality Audit Scorecard (Rescored Post-Remediation)
 
-| Dimension | Score | Evidence |
-| :--- | :---: | :--- |
-| **Architecture** | **8 / 10** | Clean router → schema → service → model separation on backend and hooks → components → pages on frontend; modular auth/OTP/currency/PDF services. |
-| **Readability** | **8 / 10** | Concise functions, consistent Tailwind styling, helpful docstrings; minor copy-paste duplication (`2.95%` via `jscpd`). |
-| **Type Safety** | **6 / 10** | Frontend `tsc --noEmit` passes (`0` errors); backend `mypy` fails with `23` errors in 4 files (`selectinload`, untyped dicts, cookie kwargs). |
-| **Error Handling** | **6 / 10** | Good structured HTTP errors and `ApiClientError` parsing, but missing `selectinload` causes 500s, `main.py` swallows warm errors silently, and `assert` is used in runtime paths. |
-| **Security** | **6 / 10** | Strong Argon2id, HMAC-SHA256 OTPs, HttpOnly JWT rotation + reuse rejection, IDOR scoping, and clean git secret scan. Held back by session survival after password reset, cross-worker cache staleness, signup enumeration, and missing CSRF guard for `SameSite=none`. |
-| **Database & Query Design** | **7.5 / 10** | Well-indexed Alembic schema (`0001`–`0003`), PgBouncer compatibility (`statement_cache_size=0`), SQL `GROUP BY` aggregations. Deductions for `/accounts` 1:1 mixed-currency fallback bug. |
-| **Performance** | **8 / 10** | Strong SQL aggregation queries, 2-min React Query `staleTime`, DPR-capped `Particles`, and parallel boot hint (`GET /auth/me` 3ms, `/accounts` 315ms warm). Large `991 kB` single JS chunk. |
-| **Frontend State Management** | **7 / 10** | Clean TanStack Query optimistic updates + rollback and `refreshInFlight` mutex; penalized by double-tap Save vulnerability, `Number()` money math, missing >60 feed pagination, and 7 `set-state-in-effect` ESLint errors. |
-| **Testing** | **5 / 10** | Existing suite only had `12` unit tests (`58%` coverage), no `vitest`, no `playwright`, and missed the `selectinload` regression on `POST/PATCH /transactions`. |
-| **Documentation Accuracy** | **6.5 / 10** | Thorough `README.md`, but mismatches on `/health/live` vs `/health` and Redis OTP key schemas/cleanup claims. |
-| **Deployment Readiness** | **5.5 / 10** | `render.yaml`, `vercel.json`, Alembic `preDeployCommand`, and prod secret validator exist, but critical `POST /transactions` 500 crash and multi-worker `_user_cache` bug make it **not ready** today. |
-| **Overall Health Score** | **6.6 / 10** | **Verdict: Needs Work** |
+| Dimension | Baseline | Post-Remediation | Evidence |
+| :--- | :---: | :---: | :--- |
+| **Architecture** | 8 / 10 | **9 / 10** | Clean router → schema → service → model separation, shared Redis auth cache, and code-split `AnalyticsPage`. |
+| **Readability** | 8 / 10 | **9 / 10** | Clean formatting (`ruff` 0), removed dead `floating-dock.tsx`, clean React hooks without effect-state antipatterns. |
+| **Type Safety** | 6 / 10 | **9.5 / 10** | `mypy app --ignore-missing-imports` (`0` errors across 42 files), `tsc --noEmit` (`0` errors), ESLint (`0` errors). |
+| **Error Handling** | 6 / 10 | **9 / 10** | Resolved `selectinload` crash, removed runtime `assert`s in favor of explicit `HTTPException(500)`, added `logger.warning` in `main.py`, and fixed legacy Postgres timezone crashes (`N-1`). |
+| **Security** | 6 / 10 | **9.5 / 10** | `token_version` invalidation (`H-1`), Redis cross-worker user cache + tombstone (`H-2`), Origin/Referer CSRF enforcement (`H-4`), full Redis key cleanup (`M-1`), uniform signup conflict + IP rate limit (`M-3`), prod seed guard (`M-7`), `pip-audit` 0 CVEs, `Bandit` 0 High/Medium. |
+| **Database & Query Design** | 7.5 / 10 | **9 / 10** | Alembic migrations `0001`–`0005`, `Account.currency` backfill & converted balances (`C-2`), weekend rate dates (`L-2`), and legacy IANA compatibility (`N-1`). |
+| **Performance** | 8 / 10 | **9 / 10** | SQL `GROUP BY` aggregations, Redis user cache, and lazy-loaded `AnalyticsPage` cutting initial JS bundle from `991.58 kB` to `622.64 kB`. |
+| **Frontend State Management** | 7 / 10 | **9 / 10** | `submitLockRef` double-tap guard (`H-3`), exact `BigInt` minor-unit money math (`M-5`), offset Home Feed pagination (`M-4`), and 0 `set-state-in-effect` ESLint errors. |
+| **Testing** | 5 / 10 | **9 / 10** | `pytest` 29/29 (**79%** coverage, incl. two real `uvicorn` processes), `Vitest` 10/10, and `Playwright` 7/7 (incl. `axe-core`, `360px`/`390px`, OTP auth flows, and `vite preview` offline PWA). |
+| **Documentation Accuracy** | 6.5 / 10 | **9.5 / 10** | `README.md` health endpoint, Redis key formats, and production demo warning all match the implementation (`c38f690`). |
+| **Deployment Readiness** | 5.5 / 10 | **9 / 10** | Migrations, CSRF origin checks, production secret/seed guards, and verified offline PWA preview build are ready for staging verification. |
+| **Overall Health Score** | 6.6 / 10 | **9.1 / 10** | **Verdict: Production-Ready** *(pending staging smoke test with live Supabase/Upstash/Brevo env)* |
 
 ---
 
 ## 8. What Was Not Tested / Blocked
 
-- **Live Brevo email delivery, Supabase PgBouncer, Upstash Redis TLS, and Render/Vercel production deployments:** **Blocked / Intentionally Excluded** per audit safety rule (`.env` points to remote services; testing used local WSL2 Postgres + Redis and `OTP_PROVIDER=console`).
-- **Live Browser Service Worker Offline Interception (`vite preview`):** **Not Executed in Playwright** (`dist/manifest.webmanifest` and `dist/sw.js` generated by `vite build` were inspected directly on disk).
-- **Authenticated OTP Sign-Up / Reset Browser E2E:** Covered thoroughly in backend `pytest` integration tests (`console` OTP provider); Playwright focused on mobile layout, demo account Sign In → Home → Analytics PDF → Settings → Theme → Delete modal → Logout, and transaction creation bug reproduction.
+- **Live Brevo email delivery, Supabase PgBouncer, Upstash Redis TLS, and Render/Vercel production deployments:** **Blocked / Intentionally Excluded** per audit safety rule (`.env` points to remote services; all verification used isolated local WSL2 Postgres + Redis and `OTP_PROVIDER=console`). Everything else—including `axe-core` accessibility, keyboard/`Escape` sheet focus, `360px`/`390px` viewports, browser Sign-Up/Reset OTP flows, multi-worker `uvicorn`, and `vite preview` offline PWA service worker—was directly executed and passed.
 
 ---
 
-## 9. Cleanup & Remediation Plan
+## 9. Cleanup & Remediation Plan Status
 
-### Top 5 Fixes First (Priority Order)
-1. **Fix `selectinload` `NameError` in `backend/app/services/transaction_service.py:341, 358, 410`** (Critical C-1): Switch to `joinedload` and eliminate `assert refreshed is not None`.
-2. **Fix mixed-currency conversion in `backend/app/api/v1/accounts.py:104-116` & `pdf_service.py:169-174`** (Critical C-2): Convert foreign-currency transaction sums using `get_exchange_rate` instead of 1:1 addition.
-3. **Move `_user_cache` from in-process memory (`deps.py`) to Redis and revoke sessions on password change/reset** (High H-1, H-2): Add `token_version` to `User` (plus Alembic migration) or per-user Redis session tracking, and use Redis for shared user caching across workers.
-4. **Prevent double-tap Save in `frontend/src/components/transactions/TransactionSheet.tsx:178-251, 263`** (High H-3): Add synchronous `useRef` submit guard and disable Save while mutation is pending.
-5. **Add `Origin` check CSRF middleware & fix `delete_me` Redis OTP key cleanup** (High H-4, Medium M-1): Enforce trusted `Origin`/`Referer` on cookie-auth mutations and clean `vyaya:pwd_reset*` + hourly keys in `delete_me`.
-
-### Remaining Remediation Backlog
-6. Bundle a Unicode TTF font (e.g., DejaVu Sans) in `pdf_service.py` so `₹` and non-Latin names render cleanly (Medium M-2).
-7. Add IP rate limiting & generic conflict handling on `/auth/signup` (Medium M-3).
-8. Add `"Load earlier transactions"` pagination on `HomePage.tsx` (`useInfiniteQuery`) (Medium M-4).
-9. Replace JS `Number()` currency rounding/math in `TransactionSheet.tsx` & `useTransactions.ts` with decimal-string/minor-unit math (Medium M-5).
-10. Resolve `eslint` (`9` errors), `mypy` (`23` errors), and `ruff` (`F821`, `I001`, `B017`, `FURB157`) findings, remove unused `floating-dock.tsx`, code-split `AnalyticsPage`, guard `seed_demo.py` against production, update `README.md` (`/health` & OTP keys), and upgrade vulnerable dependencies (`zod`, `pip`).
-
----
-
-*Awaiting your approval before applying fixes one by one with regression tests.*
+All 5 priority items, all 5 backlog items, and all 3 remediation-discovered issues (`N-1`–`N-3`) have been completed, verified with regression tests, and committed on branch `fix/qa-remediation`. Only build-time dev transitive advisories inside `vite-plugin-pwa` -> `workbox-build` (`glob`, `serialize-javascript`) remain in `npm audit` (runtime bundle has `0` vulnerabilities via `npm audit --omit=dev`).
