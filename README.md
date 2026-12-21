@@ -21,23 +21,19 @@ Crafted by **Studio HS**, Vyaya is a mobile-first Progressive Web App (PWA) for 
 Vyaya/
 ├── backend/
 │   ├── alembic/versions/          # 0001_initial_schema .. 0005_add_user_token_version
-│   ├── app/
-│   │   ├── api/
-│   │   │   ├── deps.py            # JWT extraction, token_version check & Redis user profile cache
-│   │   │   └── v1/                # auth, users, accounts, categories, currencies, transactions, analytics
-│   │   ├── assets/
-│   │   │   ├── fonts/             # Bundled DejaVuSans & DejaVuSans-Bold TTF fonts for Unicode PDFs
-│   │   │   └── vyaya-logo.png     # Brand mark embedded in monthly PDF statements
-│   │   ├── core/                  # config, constants, database, redis, security, timezone
-│   │   ├── models/                # User, Account, Category, Transaction, ExchangeRate, enums
-│   │   ├── schemas/               # Pydantic v2 request/response schemas
-│   │   └── services/              # auth, otp, currency, transaction, analytics, pdf generation
-│   ├── scripts/seed_demo.py       # Idempotent demo user & 160-day dataset seeder (dev-guarded)
-│   └── tests/                     # pytest unit, integration, & two-worker uvicorn tests
+│   └── app/
+│       ├── api/
+│       │   ├── deps.py            # JWT extraction, token_version check & Redis user profile cache
+│       │   └── v1/                # auth, users, accounts, categories, currencies, transactions, analytics
+│       ├── assets/
+│       │   ├── fonts/             # Bundled DejaVuSans & DejaVuSans-Bold TTF fonts for Unicode PDFs
+│       │   └── vyaya-logo.png     # Brand mark embedded in monthly PDF statements
+│       ├── core/                  # config, constants, database, redis, security, timezone
+│       ├── models/                # User, Account, Category, Transaction, ExchangeRate, enums
+│       ├── schemas/               # Pydantic v2 request/response schemas
+│       └── services/              # auth, otp, currency, transaction, analytics, pdf generation
 ├── frontend/
-│   ├── e2e/                       # Playwright E2E, axe-core accessibility, viewports & PWA preview tests
-│   ├── public/                    # Vyaya logo, PWA icons (192/512/apple-touch/favicon)
-│   ├── tests/                     # Vitest component, optimistic rollback & minor-unit math tests
+│   ├── public/                    # Vyaya logo & PWA icons (192/512/apple-touch/favicon)
 │   └── src/
 │       ├── components/
 │       │   ├── analytics/         # SpendingChart (Recharts rounded bar chart + average line)
@@ -50,7 +46,6 @@ Vyaya/
 │       ├── lib/                   # api.ts (401 refresh lock), currency.ts (BigInt money math), queryClient.ts
 │       ├── pages/                 # HomePage, AnalyticsPage (lazy-loaded), SettingsPage
 │       └── registry/magicui/      # AnimatedThemeToggler, NumberTicker, Particles, ShimmerButton
-├── AUDIT_REPORT.md                # Full QA audit findings, remediation log & verification scores
 ├── render.yaml
 └── README.md
 ```
@@ -173,31 +168,18 @@ cp .env.example .env
 npm run dev -- --host 0.0.0.0 --port 5173
 ```
 
-### 3. Demo Account Seeder (Development Only)
-Populate a local/dev demo account with 160 days of history (7–10 transactions every day across 4 accounts and all standard categories). Refuses to run when `ENVIRONMENT=production` unless explicitly overridden with `--allow-production`:
+### 3. Lint, Type-Check & Build
 ```bash
+# Backend lint & type-check
 cd backend
-.venv/Scripts/python.exe -m scripts.seed_demo
-```
-- **Username:** `vyaya_demo` (or `demo@vyaya.app` / `+919876543210`)
-- **Password:** `VyayaDemo@2026` *(development seed only — remove or rotate before public production use)*
-
-### 4. Tests, Lint & Build
-```bash
-# Backend tests + coverage, Ruff, Mypy, and Bandit
-cd backend
-.venv/Scripts/pytest.exe --cov=app
-.venv/Scripts/ruff.exe check app tests scripts
+.venv/Scripts/ruff.exe check app
 .venv/Scripts/mypy.exe app --ignore-missing-imports
-.venv/Scripts/bandit.exe -r app
 
-# Frontend type-check, ESLint, Vitest unit tests, PWA production build & Playwright E2E
+# Frontend type-check, ESLint & PWA production build
 cd frontend
 npx tsc --noEmit
 npm run lint
-npx vitest run
 npm run build
-npx playwright test
 ```
 
 ---
