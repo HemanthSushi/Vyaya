@@ -66,6 +66,10 @@ export function Particles({
     const prefersReducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     ).matches;
+    const isTouchMobile = window.matchMedia(
+      "(hover: none) and (pointer: coarse)"
+    ).matches;
+    const staticMode = prefersReducedMotion || isTouchMobile;
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     ctxRef.current = canvas.getContext("2d");
     const rgbPrefix = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, `;
@@ -182,7 +186,7 @@ export function Particles({
     };
 
     const onVisibilityChange = () => {
-      if (!document.hidden && !prefersReducedMotion && rafRef.current === null) {
+      if (!document.hidden && !staticMode && rafRef.current === null) {
         rafRef.current = window.requestAnimationFrame(animate);
       }
     };
@@ -201,28 +205,42 @@ export function Particles({
       }
     };
 
-    resizeCanvas();
-    initParticles();
-    if (prefersReducedMotion) {
+    const drawStatic = () => {
       circlesRef.current.forEach((circle) => {
         circle.alpha = circle.targetAlpha;
         drawCircle(circle, true);
       });
+    };
+
+    const handleResize = () => {
+      resizeCanvas();
+      initParticles();
+      if (staticMode) {
+        drawStatic();
+      }
+    };
+
+    resizeCanvas();
+    initParticles();
+    if (staticMode) {
+      drawStatic();
     } else {
       rafRef.current = window.requestAnimationFrame(animate);
+      window.addEventListener("pointermove", onPointerMove, { passive: true });
+      document.addEventListener("visibilitychange", onVisibilityChange);
     }
 
-    window.addEventListener("resize", resizeCanvas);
-    window.addEventListener("pointermove", onPointerMove, { passive: true });
-    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("resize", handleResize);
 
     return () => {
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current);
       }
-      window.removeEventListener("resize", resizeCanvas);
-      window.removeEventListener("pointermove", onPointerMove);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("resize", handleResize);
+      if (!staticMode) {
+        window.removeEventListener("pointermove", onPointerMove);
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
     };
   }, [ease, quantity, refresh, rgb, size, staticity, vx, vy]);
 

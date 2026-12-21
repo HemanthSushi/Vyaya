@@ -1,4 +1,6 @@
-from collections.abc import AsyncGenerator
+import asyncio
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from typing import Any
 
 from sqlalchemy import MetaData
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -41,6 +43,18 @@ AsyncSessionLocal = async_sessionmaker(
     class_=AsyncSession,
     expire_on_commit=False,
 )
+
+
+async def run_parallel_reads(
+    *readers: Callable[[AsyncSession], Awaitable[Any]],
+) -> list[Any]:
+    """Run independent read-only DB calls concurrently over pooled connections."""
+
+    async def _invoke(fn: Callable[[AsyncSession], Awaitable[Any]]) -> Any:
+        async with AsyncSessionLocal() as session:
+            return await fn(session)
+
+    return list(await asyncio.gather(*(_invoke(fn) for fn in readers)))
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:

@@ -11,6 +11,7 @@ import redis.asyncio as aioredis
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import run_parallel_reads
 from app.core.timezone import resolve_timezone
 from app.models.category import Category
 from app.models.enums import TransactionType
@@ -279,9 +280,14 @@ async def get_analytics_summary(
         )
     )
 
-    bucket_groups = (await db.execute(bucket_stmt)).all()
-    category_groups = (await db.execute(category_stmt)).all()
-    prev_groups = (await db.execute(prev_stmt)).all()
+    bucket_groups, category_groups, prev_groups = await run_parallel_reads(
+        lambda s: s.execute(bucket_stmt),
+        lambda s: s.execute(category_stmt),
+        lambda s: s.execute(prev_stmt),
+    )
+    bucket_rows = bucket_groups.all()
+    category_rows = category_groups.all()
+    prev_rows = prev_groups.all()
 
     rate_cache: dict[tuple[str, str], Decimal] = {}
 
@@ -321,7 +327,7 @@ async def get_analytics_summary(
 
     bucket_primary: dict[str, Decimal] = {key: Decimal("0.00") for key in bucket_labels}
     bucket_secondary: dict[str, Decimal] = {key: Decimal("0.00") for key in bucket_labels}
-    for b_key, base_curr, sec_curr, sum_base, sum_conv in bucket_groups:
+    for b_key, base_curr, sec_curr, sum_base, sum_conv in bucket_rows:
         if b_key not in bucket_primary:
             continue
         p_amt, s_amt = await _resolve_group_amounts(base_curr, sec_curr, sum_base, sum_conv)
@@ -331,7 +337,7 @@ async def get_analytics_summary(
     category_acc: dict[uuid.UUID, _CategoryAcc] = {}
     total_primary = Decimal("0.00")
     total_secondary = Decimal("0.00")
-    for cat_id, cat_name, cat_emoji, base_curr, sec_curr, cnt, sum_base, sum_conv in category_groups:
+    for cat_id, cat_name, cat_emoji, base_curr, sec_curr, cnt, sum_base, sum_conv in category_rows:
         p_amt, s_amt = await _resolve_group_amounts(base_curr, sec_curr, sum_base, sum_conv)
         total_primary += p_amt
         total_secondary += s_amt
@@ -347,7 +353,7 @@ async def get_analytics_summary(
         entry.total_secondary += s_amt
 
     prev_total_primary = Decimal("0.00")
-    for base_curr, sec_curr, sum_base, sum_conv in prev_groups:
+    for base_curr, sec_curr, sum_base, sum_conv in prev_rows:
         p_amt, _ = await _resolve_group_amounts(base_curr, sec_curr, sum_base, sum_conv)
         prev_total_primary += p_amt
 

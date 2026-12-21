@@ -10,6 +10,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
+from app.core.database import run_parallel_reads
 from app.core.timezone import resolve_timezone
 from app.models.account import Account
 from app.models.category import Category
@@ -31,6 +32,7 @@ async def resolve_primary_secondary_amounts(
     redis: aioredis.Redis,
     tx: Transaction,
     user: User,
+    rate_cache: dict[tuple[str, str], Decimal] | None = None,
 ) -> tuple[Decimal, str, Decimal, str]:
     """Return (primary_amount, primary_curr, secondary_amount, secondary_curr) respecting snapshot."""
     if tx.base_currency == user.primary_currency:
@@ -49,8 +51,14 @@ async def resolve_primary_secondary_amounts(
         )
 
     # Edge case: user later changed primary_currency to a third currency.
-    quote = await get_exchange_rate(db, redis, tx.base_currency, user.primary_currency)
-    primary_val = quantize_amount(tx.base_amount * quote.rate, 2)
+    pair = (tx.base_currency, user.primary_currency)
+    if rate_cache is not None and pair in rate_cache:
+        rate = rate_cache[pair]
+    else:
+        rate = (await get_exchange_rate(db, redis, pair[0], pair[1])).rate
+        if rate_cache is not None:
+            rate_cache[pair] = rate
+    primary_val = quantize_amount(tx.base_amount * rate, 2)
     return (
         primary_val,
         user.primary_currency,
@@ -74,9 +82,10 @@ async def _to_transaction_response(
     redis: aioredis.Redis,
     tx: Transaction,
     user: User,
+    rate_cache: dict[tuple[str, str], Decimal] | None = None,
 ) -> TransactionResponse:
     disp_amt, disp_curr, disp_sec_amt, disp_sec_curr = await resolve_primary_secondary_amounts(
-        db, redis, tx, user
+        db, redis, tx, user, rate_cache=rate_cache
     )
     return TransactionResponse(
         id=tx.id,
@@ -147,7 +156,25 @@ async def get_transaction_feed(
             Transaction.secondary_currency,
         )
     )
-    weekly_groups = (await db.execute(weekly_stmt)).all()
+    base_filter = [Transaction.user_id == user.id]
+    if tx_type is not None:
+        base_filter.append(Transaction.type == tx_type)
+
+    feed_stmt = (
+        select(Transaction, func.count().over().label("_total_count"))
+        .options(joinedload(Transaction.category), joinedload(Transaction.account))
+        .where(*base_filter)
+        .order_by(desc(Transaction.transacted_at), desc(Transaction.created_at))
+        .offset(offset)
+        .limit(limit)
+    )
+
+    weekly_res, feed_res = await run_parallel_reads(
+        lambda s: s.execute(weekly_stmt),
+        lambda s: s.execute(feed_stmt),
+    )
+    weekly_groups = weekly_res.all()
+    result_rows = feed_res.all()
 
     weekly_spent = Decimal("0.00")
     weekly_spent_secondary = Decimal("0.00")
@@ -188,19 +215,6 @@ async def get_transaction_feed(
                 2,
             )
 
-    base_filter = [Transaction.user_id == user.id]
-    if tx_type is not None:
-        base_filter.append(Transaction.type == tx_type)
-
-    feed_stmt = (
-        select(Transaction, func.count().over().label("_total_count"))
-        .options(joinedload(Transaction.category), joinedload(Transaction.account))
-        .where(*base_filter)
-        .order_by(desc(Transaction.transacted_at), desc(Transaction.created_at))
-        .offset(offset)
-        .limit(limit)
-    )
-    result_rows = (await db.execute(feed_stmt)).all()
     rows = [item[0] for item in result_rows]
     if result_rows:
         total_count = int(result_rows[0][1])
@@ -215,7 +229,7 @@ async def get_transaction_feed(
     for row in rows:
         local_dt = row.transacted_at.astimezone(zone)
         day_key = local_dt.date()
-        dto = await _to_transaction_response(db, redis, row, user)
+        dto = await _to_transaction_response(db, redis, row, user, rate_cache=rate_cache)
         grouped.setdefault(day_key, []).append(dto)
 
     days: list[TransactionDayGroup] = []

@@ -49,14 +49,17 @@ export function useCategories(type?: TransactionType) {
   });
 }
 
+export async function fetchCurrencies(): Promise<CurrencyItem[]> {
+  const res = await apiRequest<{ currencies: CurrencyItem[] }>("/currencies");
+  return res.currencies;
+}
+
 export function useCurrencies() {
   return useQuery<CurrencyItem[]>({
     queryKey: CURRENCIES_QUERY_KEY,
-    queryFn: async () => {
-      const res = await apiRequest<{ currencies: CurrencyItem[] }>("/currencies");
-      return res.currencies;
-    },
+    queryFn: fetchCurrencies,
     staleTime: 24 * 60 * 60_000,
+    gcTime: 24 * 60 * 60_000,
   });
 }
 

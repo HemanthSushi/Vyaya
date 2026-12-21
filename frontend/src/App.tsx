@@ -12,7 +12,7 @@ function RootView() {
   const { theme } = useTheme();
   const particleColor = theme === "dark" ? "#ffffff" : "#000000";
   const particleQuantity =
-    typeof window !== "undefined" && window.innerWidth < 640 ? 45 : 75;
+    typeof window !== "undefined" && window.innerWidth < 640 ? 24 : 75;
 
   return (
     <div className="relative min-h-dvh w-full bg-white dark:bg-[#09090B]">
