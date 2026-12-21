@@ -399,15 +399,15 @@ function TransactionSheetBody({
               {/* Bottom Controls + Keypad */}
               <div className="shrink-0">
                 {/* Date/Time & Dedicated Note Input */}
-                <div className="flex flex-col items-center gap-2 px-5 pb-3 text-xs text-neutral-500 dark:text-zinc-400">
-                  <label className="relative inline-flex cursor-pointer items-center overflow-hidden rounded-full px-2 py-0.5 hover:text-neutral-700 dark:hover:text-zinc-300">
+                <div className="flex flex-col items-center gap-2.5 px-5 pb-3 text-xs text-neutral-500 dark:text-zinc-400">
+                  <label className="relative z-0 inline-flex cursor-pointer items-center overflow-hidden rounded-full px-3 py-1 hover:text-neutral-700 dark:hover:text-zinc-300">
                     <span>{formatReadableDateTime(dateTimeLocal)}</span>
                     <input
                       type="datetime-local"
                       value={dateTimeLocal}
                       onChange={(e) => setDateTimeLocal(e.target.value)}
                       aria-label="Transaction date and time"
-                      className="absolute inset-0 cursor-pointer opacity-0"
+                      className="absolute inset-0 block h-full w-full min-w-0 max-w-full cursor-pointer opacity-0"
                     />
                   </label>
                   <input
@@ -430,7 +430,7 @@ function TransactionSheetBody({
                     maxLength={280}
                     placeholder="Add Note"
                     aria-label="Transaction note"
-                    className="w-full max-w-[260px] rounded-full bg-[#F5F5F7] px-4 py-1.5 text-center text-xs text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-neutral-950/15 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-400 dark:focus:ring-zinc-100/20"
+                    className="relative z-10 w-full max-w-[260px] rounded-full bg-[#F5F5F7] px-4 py-2 text-center text-xs text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-neutral-950/15 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-400 dark:focus:ring-zinc-100/20"
                   />
                 </div>
 

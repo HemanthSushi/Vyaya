@@ -17,7 +17,7 @@
 
 /* Prevent iOS Safari auto-zooming (and staying enlarged) when tapping <16px inputs */
 @media (hover: none) and (pointer: coarse) {
-  input:not([type="checkbox"]):not([type="radio"]),
+  input:not([type="checkbox"]):not([type="radio"]):not([type="datetime-local"]),
   select,
   textarea {
     font-size: 16px !important;
