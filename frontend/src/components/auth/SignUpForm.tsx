@@ -110,7 +110,7 @@ export function SignUpForm({ onOtpSent }: SignUpFormProps) {
             <input
               type="text"
               autoComplete="name"
-              placeholder="Aarav Sharma"
+              placeholder="Alex Morgan"
               {...register("fullname")}
               className={inputCls}
             />
@@ -130,7 +130,7 @@ export function SignUpForm({ onOtpSent }: SignUpFormProps) {
               type="text"
               autoComplete="username"
               autoCapitalize="none"
-              placeholder="aarav_s"
+              placeholder="alex"
               {...register("username")}
               className={inputCls}
             />
@@ -150,7 +150,7 @@ export function SignUpForm({ onOtpSent }: SignUpFormProps) {
           <input
             type="email"
             autoComplete="email"
-            placeholder="aarav@example.com"
+            placeholder="alex@example.com"
             {...register("email")}
             className={inputCls}
           />

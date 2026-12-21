@@ -42,7 +42,7 @@ async function signInDemo(page: Page) {
   await page.goto("/");
   await expect(page.getByText("Welcome back")).toBeVisible();
   await page
-    .getByPlaceholder("kavya_m")
+    .getByPlaceholder("alex")
     .fill("vyaya_demo");
   await page.getByPlaceholder("••••••••").fill("VyayaDemo@2026");
   await page.locator('form button[type="submit"]').click();
@@ -202,9 +202,9 @@ test.describe("Remaining QA Test Gaps (Axe, Keyboard/Focus, Viewports, Auth E2E,
     await page.goto("/");
     await page.getByRole("button", { name: "Create Account", exact: true }).click();
 
-    await page.getByPlaceholder("Aarav Sharma").fill("E2E QA User");
-    await page.getByPlaceholder("aarav_s").fill(username);
-    await page.getByPlaceholder("aarav@example.com").fill(email);
+    await page.getByPlaceholder("Alex Morgan").fill("E2E QA User");
+    await page.getByPlaceholder("alex", { exact: true }).fill(username);
+    await page.getByPlaceholder("alex@example.com").fill(email);
     await page.getByPlaceholder("9876543210").fill(mobileLocal);
     await page.getByPlaceholder("At least 8 characters").fill("InitialPass#99");
 

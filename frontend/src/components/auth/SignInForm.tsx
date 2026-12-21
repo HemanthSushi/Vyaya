@@ -79,7 +79,7 @@ export function SignInForm({
           <input
             type="text"
             autoComplete="username"
-            placeholder="kavya_m"
+            placeholder="alex"
             {...register("identifier")}
             className={inputCls}
           />
