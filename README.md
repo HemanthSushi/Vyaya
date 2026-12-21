@@ -20,32 +20,37 @@ Crafted by **Studio HS**, Vyaya is a mobile-first Progressive Web App (PWA) for 
 ```text
 Vyaya/
 ├── backend/
-│   ├── alembic/versions/          # 0001_initial_schema, 0002_add_account_balance, 0003_add_last_login
+│   ├── alembic/versions/          # 0001_initial_schema .. 0005_add_user_token_version
 │   ├── app/
 │   │   ├── api/
-│   │   │   ├── deps.py            # JWT extraction + 30s in-process user profile cache
+│   │   │   ├── deps.py            # JWT extraction, token_version check & Redis user profile cache
 │   │   │   └── v1/                # auth, users, accounts, categories, currencies, transactions, analytics
-│   │   ├── assets/vyaya-logo.png  # Brand mark embedded in monthly PDF statements
+│   │   ├── assets/
+│   │   │   ├── fonts/             # Bundled DejaVuSans & DejaVuSans-Bold TTF fonts for Unicode PDFs
+│   │   │   └── vyaya-logo.png     # Brand mark embedded in monthly PDF statements
 │   │   ├── core/                  # config, constants, database, redis, security, timezone
 │   │   ├── models/                # User, Account, Category, Transaction, ExchangeRate, enums
 │   │   ├── schemas/               # Pydantic v2 request/response schemas
 │   │   └── services/              # auth, otp, currency, transaction, analytics, pdf generation
-│   ├── scripts/seed_demo.py       # Idempotent demo user & 160-day dataset seeder
-│   └── tests/                     # pytest unit & async service tests
+│   ├── scripts/seed_demo.py       # Idempotent demo user & 160-day dataset seeder (dev-guarded)
+│   └── tests/                     # pytest unit, integration, & two-worker uvicorn tests
 ├── frontend/
+│   ├── e2e/                       # Playwright E2E, axe-core accessibility, viewports & PWA preview tests
 │   ├── public/                    # Vyaya logo, PWA icons (192/512/apple-touch/favicon)
+│   ├── tests/                     # Vitest component, optimistic rollback & minor-unit math tests
 │   └── src/
 │       ├── components/
 │       │   ├── analytics/         # SpendingChart (Recharts rounded bar chart + average line)
 │       │   ├── auth/              # AuthScreen, SignInForm, SignUpForm, OtpVerifyView, ForgotPasswordView
-│       │   ├── layout/            # AppShell, BottomNav (3-tab safe-area bar)
+│       │   ├── layout/            # AppShell (lazy AnalyticsPage), BottomNav (3-tab safe-area bar)
 │       │   ├── settings/          # ProfileDetailsSheet, CurrencySheet, AccountsSheet, CategoriesSheet, DeleteAccountSheet
 │       │   ├── transactions/      # TransactionSheet, NumericKeypad, AccountCategoryPicker, TransactionRow
 │       │   └── ui/                # Loader (3-bar pulse)
 │       ├── hooks/                 # useAuth, useTheme, useTransactions, useAnalytics, useMetaQueries, useSettingsMutations
-│       ├── lib/                   # api.ts (401 refresh lock), currency.ts, queryClient.ts
-│       ├── pages/                 # HomePage, AnalyticsPage, SettingsPage
+│       ├── lib/                   # api.ts (401 refresh lock), currency.ts (BigInt money math), queryClient.ts
+│       ├── pages/                 # HomePage, AnalyticsPage (lazy-loaded), SettingsPage
 │       └── registry/magicui/      # AnimatedThemeToggler, NumberTicker, Particles, ShimmerButton
+├── AUDIT_REPORT.md                # Full QA audit findings, remediation log & verification scores
 ├── render.yaml
 └── README.md
 ```
@@ -64,13 +69,13 @@ Vyaya/
 Three-tab navigation (`Home`, `Analytics`, `Settings`) synced via URL hash (`#home`, `#analytics`, `#settings`) with custom monochrome SVG icons and `env(safe-area-inset-bottom)` iOS safe-area padding (`pb-safe`).
 
 - **Home Feed (`HomePage.tsx`):**
-  - High-whitespace hero header showing **Spent this week** with animated `NumberTicker` totals and a compact `+` action button.
-  - Chronological day-grouped feed (`Today`, `Yesterday`, weekday/date labels) displaying daily expense/income subtotals and dual-currency transaction rows (`TransactionRow.tsx` — category emoji, name, account + time or note, primary amount in green for income / black-white for expense, converted secondary amount underneath).
+  - High-whitespace hero header showing **Spent this week** (`<h1>`) with animated `NumberTicker` totals and a compact `+` action button.
+  - Chronological day-grouped feed (`Today`, `Yesterday`, weekday/date labels) displaying daily expense/income subtotals, dual-currency transaction rows (`TransactionRow.tsx` — category emoji, name, account + time or note, primary amount in green for income / black-white for expense, converted secondary amount underneath), and `"Show earlier entries"` offset pagination beyond the initial 60 items.
 - **Add / Edit Transaction Sheet (`TransactionSheet.tsx`):**
   - Vaul bottom sheet with `Expense` / `Income` toggle, live dual-currency preview with one-tap currency swap button, and date/time + note inputs.
   - **Custom Numeric Keypad (`NumericKeypad.tsx`):** Built with native `<button>` tiles (`0–9`, `.`, backspace) so the mobile OS keyboard stays closed while entering amounts.
   - **Account → Category Picker (`AccountCategoryPicker.tsx`):** Inline selector pill opening a nested drawer to pick or quick-create accounts/categories.
-  - **Save CTA (`ShimmerButton`):** Triggers TanStack Query optimistic mutations.
+  - **Save CTA (`ShimmerButton`):** Protected with a synchronous `submitLockRef` + `!isPending` guard against double-tap duplicates, triggering TanStack Query optimistic mutations.
 - **Analytics (`AnalyticsPage.tsx`, `SpendingChart.tsx`):**
   - `Week` / `Month` / `Year` segmented control with `<` / `>` past-period browsing (`offset <= 0`).
   - Recharts vertical bar chart with light/dark rounded background tracks and a horizontal dashed average reference line.
@@ -91,6 +96,9 @@ Three-tab navigation (`Home`, `Analytics`, `Settings`) synced via URL hash (`#ho
   - Create/update/delete transactions optimistically update `["transactions", "feed", tz]`, weekly spent totals, and day subtotals before the server responds, rolling back on error.
   - `apiRequest` shares a single in-flight `refreshPromise` mutex when retrying `401` responses via `/auth/refresh`.
 - **Cache & Canvas Tuning (`lib/queryClient.ts`, `Particles.tsx`):** React Query uses a 2-minute `staleTime` and 10-minute `gcTime`; `Particles` caps DPR at `1.5`, uses lower particle count on mobile (`45` vs `75`), and pauses `requestAnimationFrame` when the tab is hidden or `prefers-reduced-motion` is enabled.
+- **Exact Money Math, Bundle Splitting & Accessibility (`lib/currency.ts`, `AppShell.tsx`, `index.html`):**
+  - `lib/currency.ts` uses `BigInt` minor-unit (`0.01`) arithmetic (`addDecimals`, `subtractDecimals`, `sumDecimals`, `clampNonNegativeDecimal`, `multiplyDecimalRate`) and exact decimal-string formatting so optimistic totals and balances never accumulate IEEE-754 float drift.
+  - `AnalyticsPage` (`Recharts`) is lazy-loaded in `AppShell.tsx` to shrink the initial JS chunk, `<main>` landmarks and WCAG 2.1 AA contrast ratios (`>= 4.5:1`) are enforced across views, and mobile pinch-zoom remains enabled (`viewport-fit=cover`).
 
 ---
 
@@ -98,28 +106,32 @@ Three-tab navigation (`Home`, `Analytics`, `Settings`) synced via URL hash (`#ho
 
 ### 1. Authentication, OTP & Account Lifecycle (`api/v1/auth.py`, `api/v1/users.py`, `services/auth_service.py`, `services/otp_service.py`)
 - **Password Security (`core/security.py`):** Passwords are hashed using **Argon2id** (`pwdlib`).
+- **Sign-Up Enumeration & Rate Limiting (`api/v1/auth.py`, `services/auth_service.py`):** Enforces IP-based signup rate limiting (`10 / 900s`) and returns a uniform `409 Conflict` message across email/username/mobile collisions.
 - **6-Digit Email OTPs (`services/otp_service.py`):**
   - Generated with `secrets`, stored in Redis as HMAC-SHA256 digests (`vyaya:otp:{user_id}` for signup and `vyaya:pwd_reset:{user_id}` for reset) with 5-minute TTL, max 5 verification attempts, and 60-second resend cooldown.
   - Supports **Brevo Transactional Email API** (`OTP_PROVIDER=brevo`) or **console** terminal logging (`OTP_PROVIDER=console`) for local dev.
   - Used for **Sign Up verification** (`purpose="signup"`), **Forgot/Reset password** (`purpose="reset"`), and **Authenticated Password Change** (`POST /api/v1/users/me/password/send-otp` + `POST /api/v1/users/me/password`).
-- **Sessions & Cookies:** Short-lived JWT access cookies (`path=/`) + rotating Redis-backed refresh JWT cookies (`path=/api/v1/auth`), all marked `HttpOnly`, environment-aware `Secure`, and `SameSite`.
-- **Account Deletion (`POST /api/v1/users/me/delete`):** Verifies `current_password` against the DB Argon2id hash, clears refresh tokens plus all signup/reset OTP Redis keys and shared user cache, deletes owned records in FK-safe order (`Transaction` → `Account` → `Category` → `User` since `transactions.category_id` uses `ON DELETE RESTRICT`), and clears auth cookies.
+- **Sessions, `token_version` & CSRF (`api/v1/auth.py`, `api/deps.py`, `main.py`):**
+  - Short-lived JWT access cookies (`path=/`) + rotating Redis-backed refresh JWT cookies (`path=/api/v1/auth`), marked `HttpOnly`, environment-aware `Secure`, and `SameSite`.
+  - Both access and refresh tokens embed `User.token_version`, which increments on password change/reset so previously issued sessions are revoked immediately across all workers.
+  - State-changing requests (`POST`, `PATCH`, `PUT`, `DELETE`) enforce `Origin` / `Referer` validation against normalized `CORS_ORIGINS` (covering both direct API calls and Vite/Vercel `/api/*` proxies).
+- **Account Deletion (`POST /api/v1/users/me/delete`):** Verifies `current_password` against the DB Argon2id hash, calls `clear_user_otp_keys` alongside refresh-token removal and Redis deleted-user tombstones (`vyaya:user_cache:{user_id}`), deletes owned records in FK-safe order (`Transaction` → `Account` → `Category` → `User` since `transactions.category_id` uses `ON DELETE RESTRICT`), and clears auth cookies.
 
-### 2. Currency Snapshots & Analytics (`services/currency_service.py`, `services/transaction_service.py`, `services/analytics_service.py`)
-- **Dual-Currency Integrity:** Each transaction stores `base_amount`, `base_currency`, `converted_amount`, `secondary_currency`, and `exchange_rate_used` at creation/edit time so historical records never drift when exchange rates change.
-- **Rate Caching:** Fetches rates from Frankfurter v1 (`https://api.frankfurter.dev/v1`), caches in Redis (`24h` TTL) and persists daily records in `exchange_rates`, falling back to the latest stored DB rate if the external API is unavailable.
-- **Timezone-Aware Period Windows:** Uses `ZoneInfo` (`core/timezone.py`) for Mon–Sun local weeks, calendar months, and years, computing trend deltas against the equivalent elapsed window in the prior period.
+### 2. Currency Snapshots, Account Balances & Analytics (`services/currency_service.py`, `services/transaction_service.py`, `services/analytics_service.py`)
+- **Dual-Currency Integrity & Account Currency:** Each transaction stores `base_amount`, `base_currency`, `converted_amount`, `secondary_currency`, and `exchange_rate_used` at creation/edit time so historical records never drift. Each account stores its own `Account.currency`, converting `initial_balance` and foreign-currency transaction deltas dynamically at the current exchange rate whenever the user changes their primary currency.
+- **Rate Caching:** Fetches rates from Frankfurter v1 (`https://api.frankfurter.dev/v1`), caches in Redis (`24h` TTL) and persists records in `exchange_rates` under the provider's `rate_date` (handling weekend responses cleanly), falling back to the latest stored DB rate if the external API is unavailable.
+- **Timezone-Aware Period Windows (`core/timezone.py`):** Resolves `ZoneInfo` zones for Mon–Sun local weeks, calendar months, and years while canonicalizing `101` legacy IANA aliases (e.g., `Asia/Calcutta` → `Asia/Kolkata`) so Python `ZoneInfo` and PostgreSQL `timezone()` agree, and computes trend deltas against the equivalent elapsed window in the prior period.
 
 ### 3. Monthly PDF Statements (`services/pdf_service.py`)
-- `GET /api/v1/analytics/export-pdf?year=YYYY&month=M&tz=...` builds an A4 ReportLab PDF featuring the Vyaya logo, account holder header, 4-card executive summary (Total Spent, Total Income, Net Flow, Entry Count), category breakdown table, paginated chronological ledger, and a `Vyaya by Studio HS` footer.
+- `GET /api/v1/analytics/export-pdf?year=YYYY&month=M&tz=...` builds an A4 ReportLab PDF using bundled Unicode TTF fonts (`DejaVuSans` / `DejaVuSans-Bold`) so `₹` and non-Latin names/notes render faithfully, featuring the Vyaya logo, account holder header, 4-card executive summary (with secondary totals filtered strictly to the user's active secondary currency), category breakdown table, paginated chronological ledger, and a `Vyaya by Studio HS` footer.
 
 ### 4. Backend Performance & SQL Optimizations
-- **Connection Pool & Startup Warming (`core/database.py`, `main.py`):** Disables `pool_pre_ping` and noisy `echo` logging; configures `pool_size=10`, `max_overflow=10`, `pool_recycle=240`, `statement_cache_size=0` (for Supabase PgBouncer transaction pooling), and pre-warms PostgreSQL + Redis connections in `lifespan`.
+- **Connection Pool & Startup Warming (`core/database.py`, `main.py`):** Disables `pool_pre_ping` and noisy `echo` logging; configures `pool_size=10`, `max_overflow=10`, `pool_recycle=240`, `statement_cache_size=0` (for Supabase PgBouncer transaction pooling), and pre-warms PostgreSQL + Redis connections in `lifespan` (logging transient warm-up failures cleanly).
 - **User Session Cache (`api/deps.py`):** Caches verified user snapshots in shared Redis (`vyaya:user_cache:{user_id}`, 30s TTL) with `token_version` enforcement and deletion tombstones across all worker processes.
 - **SQL-Side Aggregations:**
-  - `GET /accounts`: Computes all account balances (`initial_balance + net income - expense`) in a single `LEFT OUTER JOIN` + `SUM(CASE ...)` query.
+  - `GET /accounts`: Computes current balances across `initial_balance` and currency-grouped transaction deltas cleanly without mixing currencies 1:1.
   - `GET /transactions`: Aggregates weekly totals via `GROUP BY`, loads `category` + `account` via `joinedload`, and computes `total_count` via `func.count().over()`.
-  - `GET /analytics`: Aggregates chart buckets, category totals, and previous-period totals in PostgreSQL `GROUP BY` queries using `timezone(tz, transacted_at)`.
+  - `GET /analytics`: Aggregates chart buckets, category totals, and previous-period totals in PostgreSQL `GROUP BY` queries using canonicalized `timezone(tz, transacted_at)`.
 
 ---
 
@@ -170,13 +182,22 @@ cd backend
 - **Username:** `vyaya_demo` (or `demo@vyaya.app` / `+919876543210`)
 - **Password:** `VyayaDemo@2026` *(development seed only — remove or rotate before public production use)*
 
-### 4. Tests & Build
+### 4. Tests, Lint & Build
 ```bash
-# Backend unit & async service tests
-cd backend && .venv/Scripts/python.exe -m pytest -v
+# Backend tests + coverage, Ruff, Mypy, and Bandit
+cd backend
+.venv/Scripts/pytest.exe --cov=app
+.venv/Scripts/ruff.exe check app tests scripts
+.venv/Scripts/mypy.exe app --ignore-missing-imports
+.venv/Scripts/bandit.exe -r app
 
-# Frontend type-check & PWA production build
-cd frontend && npm run build
+# Frontend type-check, ESLint, Vitest unit tests, PWA production build & Playwright E2E
+cd frontend
+npx tsc --noEmit
+npm run lint
+npx vitest run
+npm run build
+npx playwright test
 ```
 
 ---
