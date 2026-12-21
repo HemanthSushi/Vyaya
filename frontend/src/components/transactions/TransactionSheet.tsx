@@ -84,7 +84,7 @@ export function TransactionSheet({
     <Drawer.Root open={open} onOpenChange={onOpenChange}>
       <Drawer.Portal>
         <Drawer.Overlay className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[1px] dark:bg-black/60" />
-        <Drawer.Content className="fixed bottom-0 left-1/2 z-50 flex h-[92dvh] w-full max-w-md -translate-x-1/2 flex-col justify-between rounded-t-[28px] bg-white pt-4 outline-none dark:bg-zinc-950">
+        <Drawer.Content className="fixed bottom-0 left-1/2 z-50 flex h-[92dvh] w-full max-w-md -translate-x-1/2 flex-col justify-between overflow-y-auto rounded-t-[28px] bg-white pt-4 outline-none dark:bg-zinc-950">
           <Drawer.Title className="sr-only">
             {editingTransaction ? "Edit transaction" : "Add transaction"}
           </Drawer.Title>
@@ -363,7 +363,7 @@ function TransactionSheetBody({
               </header>
 
               {/* Center Live Dual-Currency Display + Swap Button */}
-              <div className="relative flex flex-1 flex-col items-center justify-center px-5">
+              <div className="relative flex min-h-[112px] flex-1 flex-col items-center justify-center px-5">
                 <p className="text-base font-normal text-neutral-500 tabular-nums dark:text-zinc-400">
                   {formatMoney(convertedPreview, targetCurrency)}
                 </p>
@@ -397,10 +397,10 @@ function TransactionSheetBody({
               </div>
 
               {/* Bottom Controls + Keypad */}
-              <div>
-                {/* Date/Time & Inline Add Note */}
-                <div className="flex items-center justify-center gap-1.5 px-5 pb-3 text-xs text-neutral-500 dark:text-zinc-400">
-                  <label className="relative shrink-0 cursor-pointer hover:text-neutral-700 dark:hover:text-zinc-300">
+              <div className="shrink-0">
+                {/* Date/Time & Dedicated Note Input */}
+                <div className="flex flex-col items-center gap-2 px-5 pb-3 text-xs text-neutral-500 dark:text-zinc-400">
+                  <label className="relative inline-flex cursor-pointer items-center overflow-hidden rounded-full px-2 py-0.5 hover:text-neutral-700 dark:hover:text-zinc-300">
                     <span>{formatReadableDateTime(dateTimeLocal)}</span>
                     <input
                       type="datetime-local"
@@ -410,15 +410,27 @@ function TransactionSheetBody({
                       className="absolute inset-0 cursor-pointer opacity-0"
                     />
                   </label>
-                  <span>·</span>
                   <input
                     type="text"
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
+                    onFocus={(e) => {
+                      const el = e.currentTarget;
+                      window.setTimeout(() => {
+                        el.scrollIntoView({ block: "center", behavior: "smooth" });
+                      }, 150);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    enterKeyHint="done"
                     maxLength={280}
                     placeholder="Add Note"
-                    size={Math.max(8, Math.min(24, note.length || 8))}
-                    className="bg-transparent text-xs text-neutral-700 placeholder:text-neutral-500 focus:outline-none dark:text-zinc-200 dark:placeholder:text-zinc-400"
+                    aria-label="Transaction note"
+                    className="w-full max-w-[260px] rounded-full bg-[#F5F5F7] px-4 py-1.5 text-center text-xs text-neutral-900 placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-neutral-950/15 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-400 dark:focus:ring-zinc-100/20"
                   />
                 </div>
 
