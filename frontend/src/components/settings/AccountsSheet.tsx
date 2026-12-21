@@ -8,6 +8,7 @@ import {
   useUpdateAccount,
 } from "@/hooks/useSettingsMutations";
 import { formatMoney, normalizeDecimal, parseMinorUnits } from "@/lib/currency";
+import { dismissKeyboard } from "@/lib/keyboard";
 import type { Account, AccountType } from "@/types/api";
 
 interface AccountsSheetProps {
@@ -58,6 +59,7 @@ export function AccountsSheet({ open, onOpenChange }: AccountsSheetProps) {
       return;
     }
 
+    dismissKeyboard();
     setError(null);
     try {
       await createAccount.mutateAsync({
@@ -83,6 +85,7 @@ export function AccountsSheet({ open, onOpenChange }: AccountsSheetProps) {
     const cleanVal = editBalanceValue.trim();
     if (cleanVal === "") return;
     if (parseMinorUnits(cleanVal, 2) === null) return;
+    dismissKeyboard();
     await updateAccount.mutateAsync({
       id,
       initial_balance: normalizeDecimal(cleanVal, 2),

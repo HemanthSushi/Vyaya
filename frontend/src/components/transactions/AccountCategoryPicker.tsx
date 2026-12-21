@@ -3,6 +3,7 @@ import { ArrowLeft, Check, Loader2, Plus } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useCreateAccount } from "@/hooks/useMetaQueries";
 import { formatMoney } from "@/lib/currency";
+import { dismissKeyboard } from "@/lib/keyboard";
 import type { Account, AccountType, Category } from "@/types/api";
 
 interface AccountCategoryPickerProps {
@@ -61,6 +62,7 @@ export function AccountCategoryPicker({
       return;
     }
 
+    dismissKeyboard();
     setAccountError(null);
     try {
       const created = await createAccount.mutateAsync({

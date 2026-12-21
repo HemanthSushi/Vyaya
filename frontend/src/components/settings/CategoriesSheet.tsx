@@ -6,6 +6,7 @@ import {
   useArchiveCategory,
   useCreateCategory,
 } from "@/hooks/useSettingsMutations";
+import { dismissKeyboard } from "@/lib/keyboard";
 import type { TransactionType } from "@/types/api";
 
 interface CategoriesSheetProps {
@@ -30,6 +31,7 @@ export function CategoriesSheet({ open, onOpenChange }: CategoriesSheetProps) {
       setError("Both emoji and category name are required.");
       return;
     }
+    dismissKeyboard();
     setError(null);
     try {
       await createCategory.mutateAsync({

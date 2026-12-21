@@ -8,6 +8,7 @@ import {
   useSendPasswordOtp,
   useUpdateProfile,
 } from "@/hooks/useSettingsMutations";
+import { dismissKeyboard } from "@/lib/keyboard";
 
 function PasswordOtpSlot(slot: SlotProps) {
   return (
@@ -84,6 +85,7 @@ function ProfileDetailsSheetBody() {
       setNameError("Name must be at least 2 characters.");
       return;
     }
+    dismissKeyboard();
     setNameError(null);
     setNameSaved(false);
     try {
@@ -144,6 +146,7 @@ function ProfileDetailsSheetBody() {
       return;
     }
     if (changePassword.isPending) return;
+    dismissKeyboard();
     setPasswordError(null);
     setPasswordSaved(false);
     try {

@@ -19,6 +19,7 @@ import {
   normalizeDecimal,
   parseMinorUnits,
 } from "@/lib/currency";
+import { dismissKeyboard } from "@/lib/keyboard";
 import { ShimmerButton } from "@/registry/magicui/shimmer-button";
 import type { TransactionItem, TransactionType } from "@/types/api";
 import { AccountCategoryPicker } from "./AccountCategoryPicker";
@@ -205,6 +206,7 @@ function TransactionSheetBody({
       return;
     }
     if (!user || !selectedCategory || amountUnits <= 0n) return;
+    dismissKeyboard();
     submitLockRef.current = true;
     const parsedDate = new Date(dateTimeLocal);
     const isoDate = Number.isNaN(parsedDate.getTime())

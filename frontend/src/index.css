@@ -15,6 +15,15 @@
   }
 }
 
+/* Prevent iOS Safari auto-zooming (and staying enlarged) when tapping <16px inputs */
+@media (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 .pb-safe {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
