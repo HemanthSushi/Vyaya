@@ -187,7 +187,7 @@ npm run build
 ## Production Deployment (Render + Vercel)
 
 1. **Backend on Render:**
-   - Connect the repository using `render.yaml` (`alembic upgrade head` runs in `preDeployCommand` and probes `/health/ready`).
+   - Connect the repository using `render.yaml` (`alembic upgrade head` runs in `startCommand` before starting Uvicorn — compatible with Render Free tier — and probes `/health/ready`).
    - Set environment variables: `DATABASE_URL` (`postgresql+asyncpg://...`, port `6543` for Supabase transaction pooler), `REDIS_URL` (`rediss://...`), `JWT_SECRET_KEY`, `OTP_PROVIDER=brevo`, `BREVO_API_KEY`, `EMAIL_FROM`, and `CORS_ORIGINS`.
 2. **Frontend on Vercel:**
    - Set **Root Directory** to `frontend`.
