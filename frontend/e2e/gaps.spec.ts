@@ -42,7 +42,7 @@ async function signInDemo(page: Page) {
   await page.goto("/");
   await expect(page.getByText("Welcome back")).toBeVisible();
   await page
-    .getByPlaceholder("you@example.com or +919876543210")
+    .getByPlaceholder("aarav_s")
     .fill("vyaya_demo");
   await page.getByPlaceholder("••••••••").fill("VyayaDemo@2026");
   await page.locator('form button[type="submit"]').click();
