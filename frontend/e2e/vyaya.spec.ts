@@ -54,7 +54,7 @@ test.describe("Vyaya E2E Flows, Mobile Viewports, Theme, Accessibility & Risk Ch
     await page.goto("/");
 
     await page
-      .getByPlaceholder("aarav_s")
+      .getByPlaceholder("kavya_m")
       .fill("vyaya_demo");
     await page.getByPlaceholder("••••••••").fill("VyayaDemo@2026");
     await page.locator("form").getByRole("button", { name: "Sign In" }).click();
@@ -136,7 +136,7 @@ test.describe("Vyaya E2E Flows, Mobile Viewports, Theme, Accessibility & Risk Ch
     await page.goto("/");
 
     await page
-      .getByPlaceholder("aarav_s")
+      .getByPlaceholder("kavya_m")
       .fill("vyaya_demo");
     await page.getByPlaceholder("••••••••").fill("VyayaDemo@2026");
     await page.locator("form").getByRole("button", { name: "Sign In" }).click();
