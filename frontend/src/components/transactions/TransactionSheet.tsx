@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Drawer } from "vaul";
-import { RefreshCw, Trash2 } from "lucide-react";
+import { ChevronDown, RefreshCw, Trash2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import {
   useAccounts,
@@ -376,64 +376,58 @@ function TransactionSheetBody({
         </div>
       ) : (
         <>
-              {/* Top Header: Cancel | Delete (edit) + Type Segmented Pill */}
-              <div className="space-y-2.5 px-5 pt-1">
-                <header className="flex items-center justify-between">
-                  <button
-                    type="button"
-                    onClick={() => onOpenChange(false)}
-                    className="w-16 text-left text-sm font-normal text-neutral-500 transition hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-                  >
-                    Cancel
-                  </button>
+              {/* Top Header: Cancel | Expense/Income/Transfer | Delete (edit) */}
+              <header className="flex items-center justify-between px-5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => onOpenChange(false)}
+                  className="w-16 text-left text-sm font-normal text-neutral-500 transition hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                >
+                  Cancel
+                </button>
 
-                  <span className="text-sm font-semibold capitalize text-neutral-950 dark:text-zinc-50">
-                    {editingTransaction ? `Edit ${txType}` : txType}
-                  </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextType: TransactionType =
+                      txType === "expense"
+                        ? "income"
+                        : txType === "income"
+                          ? "transfer"
+                          : "expense";
+                    handleSelectType(nextType);
+                  }}
+                  aria-label={`Transaction type: ${txType}. Tap to switch`}
+                  className={`inline-flex items-center gap-1 text-sm font-semibold capitalize transition ${
+                    txType === "income"
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : isTransfer
+                        ? "text-sky-700 dark:text-sky-400"
+                        : "text-neutral-950 dark:text-zinc-50"
+                  }`}
+                >
+                  <span>{txType}</span>
+                  <ChevronDown className="h-3.5 w-3.5 text-neutral-500 dark:text-zinc-400" />
+                </button>
 
-                  <div className="flex w-16 justify-end">
-                    {editingTransaction && (
-                      <button
-                        type="button"
-                        onClick={handleDelete}
-                        aria-label="Delete transaction"
-                        className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition ${
-                          confirmDelete
-                            ? "bg-red-600 text-white"
-                            : "text-red-500 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50"
-                        }`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        {confirmDelete && <span>Delete</span>}
-                      </button>
-                    )}
-                  </div>
-                </header>
-
-                <div className="mx-auto grid max-w-[260px] grid-cols-3 rounded-full bg-[#F5F5F7] p-1 dark:bg-zinc-900">
-                  {(["expense", "income", "transfer"] as const).map((t) => {
-                    const active = txType === t;
-                    return (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => handleSelectType(t)}
-                        className={`rounded-full py-1 text-xs font-semibold capitalize transition ${
-                          active
-                            ? t === "income"
-                              ? "bg-white text-emerald-700 shadow-xs dark:bg-zinc-800 dark:text-emerald-400"
-                              : t === "transfer"
-                                ? "bg-white text-sky-700 shadow-xs dark:bg-zinc-800 dark:text-sky-400"
-                                : "bg-white text-neutral-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50"
-                            : "text-neutral-500 hover:text-neutral-800 dark:text-zinc-400 dark:hover:text-zinc-200"
-                        }`}
-                      >
-                        {t}
-                      </button>
-                    );
-                  })}
+                <div className="flex w-16 justify-end">
+                  {editingTransaction && (
+                    <button
+                      type="button"
+                      onClick={handleDelete}
+                      aria-label="Delete transaction"
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition ${
+                        confirmDelete
+                          ? "bg-red-600 text-white"
+                          : "text-red-500 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50"
+                      }`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {confirmDelete && <span>Delete</span>}
+                    </button>
+                  )}
                 </div>
-              </div>
+              </header>
 
               {/* Center Live Dual-Currency Display + Swap Button */}
               <div className="relative flex min-h-[112px] flex-1 flex-col items-center justify-center px-5">
