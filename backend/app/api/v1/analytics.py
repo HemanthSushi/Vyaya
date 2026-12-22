@@ -20,7 +20,7 @@ router = APIRouter(prefix="/analytics", tags=["analytics"])
 async def fetch_analytics(
     period: Literal["week", "month", "year"] = Query(default="week"),
     offset: int = Query(default=0, ge=-120, le=0),
-    type: TransactionType = Query(default=TransactionType.EXPENSE),
+    type: Literal["expense", "income"] = Query(default="expense"),
     tz: str = Query(default="UTC"),
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
@@ -32,7 +32,7 @@ async def fetch_analytics(
         redis=redis,
         user=current_user,
         period=period,
-        tx_type=type,
+        tx_type=TransactionType(type),
         tz=tz,
         offset=offset,
     )

@@ -73,4 +73,7 @@ class Account(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     user: Mapped["User"] = relationship(back_populates="accounts")
-    transactions: Mapped[list["Transaction"]] = relationship(back_populates="account")
+    transactions: Mapped[list["Transaction"]] = relationship(
+        back_populates="account",
+        foreign_keys="Transaction.account_id",
+    )

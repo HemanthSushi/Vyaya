@@ -25,8 +25,9 @@ export const TRANSACTIONS_KEY_PREFIX = ["transactions"] as const;
 
 export interface CreateTransactionInput {
   type: TransactionType;
-  category_id: string;
+  category_id: string | null;
   account_id: string | null;
+  to_account_id?: string | null;
   base_amount: string;
   base_currency: string;
   secondary_currency: string;
@@ -35,8 +36,9 @@ export interface CreateTransactionInput {
   // Metadata for optimistic UI rendering
   _meta: {
     user: User;
-    category: Category;
+    category: Category | null;
     account: Account | null;
+    toAccount?: Account | null;
     rate: number | string;
   };
 }
@@ -44,8 +46,9 @@ export interface CreateTransactionInput {
 export interface UpdateTransactionInput {
   id: string;
   type?: TransactionType;
-  category_id?: string;
+  category_id?: string | null;
   account_id?: string | null;
+  to_account_id?: string | null;
   clear_account?: boolean;
   base_amount?: string;
   base_currency?: string;
@@ -54,8 +57,9 @@ export interface UpdateTransactionInput {
   transacted_at?: string;
   _meta?: {
     user: User;
-    category: Category;
+    category: Category | null;
     account: Account | null;
+    toAccount?: Account | null;
     rate: number | string;
   };
 }
@@ -102,7 +106,7 @@ function recomputeDayTotals(day: TransactionDayGroup): TransactionDayGroup {
   for (const tx of day.transactions) {
     const val = parseMinorUnits(tx.display_amount, 2) ?? 0n;
     if (tx.type === "expense") exp += val;
-    else inc += val;
+    else if (tx.type === "income") inc += val;
   }
   return {
     ...day,
@@ -115,7 +119,7 @@ function buildOptimisticTx(
   id: string,
   input: CreateTransactionInput
 ): TransactionItem {
-  const { user, category, account, rate } = input._meta;
+  const { user, category, account, toAccount = null, rate } = input._meta;
   const baseAmtStr = normalizeDecimal(input.base_amount, 2);
   const convertedAmtStr = multiplyDecimalRate(baseAmtStr, rate, 4);
   const rateStr = normalizeDecimal(rate, 8);
@@ -132,15 +136,24 @@ function buildOptimisticTx(
     ? input.secondary_currency
     : input.base_currency;
 
+  const isTransfer = input.type === "transfer";
+  const categoryName = isTransfer
+    ? `${account?.name ?? "Account"} → ${toAccount?.name ?? "Account"}`
+    : (category?.name ?? "Category");
+  const categoryEmoji = isTransfer ? "⇄" : (category?.emoji ?? "🏷️");
+
   return {
     id,
     type: input.type,
     account_id: account?.id ?? null,
     account_name: account?.name ?? null,
     account_icon: account?.icon ?? null,
-    category_id: category.id,
-    category_name: category.name,
-    category_emoji: category.emoji,
+    to_account_id: isTransfer ? (toAccount?.id ?? null) : null,
+    to_account_name: isTransfer ? (toAccount?.name ?? null) : null,
+    to_account_icon: isTransfer ? (toAccount?.icon ?? null) : null,
+    category_id: isTransfer ? null : (category?.id ?? null),
+    category_name: categoryName,
+    category_emoji: categoryEmoji,
     base_amount: baseAmtStr,
     base_currency: input.base_currency,
     converted_amount: convertedAmtStr,
@@ -281,7 +294,7 @@ export function useCreateTransaction() {
         if (optimistic.type === "expense") {
           nextWeeklySpent = addDecimals(nextWeeklySpent, optimistic.display_amount, 2);
           nextWeeklySec = addDecimals(nextWeeklySec, optimistic.display_secondary_amount, 2);
-        } else {
+        } else if (optimistic.type === "income") {
           nextWeeklyIncome = addDecimals(nextWeeklyIncome, optimistic.display_amount, 2);
         }
       }
@@ -333,12 +346,19 @@ export function useUpdateTransaction() {
 
       const merged: CreateTransactionInput = {
         type: variables.type ?? existingTx.type,
-        category_id: variables.category_id ?? existingTx.category_id,
+        category_id:
+          variables.category_id !== undefined
+            ? variables.category_id
+            : existingTx.category_id,
         account_id: variables.clear_account
           ? null
           : variables.account_id !== undefined
             ? variables.account_id
             : existingTx.account_id,
+        to_account_id:
+          variables.to_account_id !== undefined
+            ? variables.to_account_id
+            : existingTx.to_account_id,
         base_amount: variables.base_amount ?? existingTx.base_amount,
         base_currency: variables.base_currency ?? existingTx.base_currency,
         secondary_currency:
@@ -356,7 +376,7 @@ export function useUpdateTransaction() {
         if (existingTx.type === "expense") {
           nextWeeklySpent = subtractDecimals(nextWeeklySpent, existingTx.display_amount, 2);
           nextWeeklySec = subtractDecimals(nextWeeklySec, existingTx.display_secondary_amount, 2);
-        } else {
+        } else if (existingTx.type === "income") {
           nextWeeklyIncome = subtractDecimals(nextWeeklyIncome, existingTx.display_amount, 2);
         }
       }
@@ -364,7 +384,7 @@ export function useUpdateTransaction() {
         if (updatedTx.type === "expense") {
           nextWeeklySpent = addDecimals(nextWeeklySpent, updatedTx.display_amount, 2);
           nextWeeklySec = addDecimals(nextWeeklySec, updatedTx.display_secondary_amount, 2);
-        } else {
+        } else if (updatedTx.type === "income") {
           nextWeeklyIncome = addDecimals(nextWeeklyIncome, updatedTx.display_amount, 2);
         }
       }
@@ -445,7 +465,7 @@ export function useDeleteTransaction() {
         if (targetTx.type === "expense") {
           nextWeeklySpent = subtractDecimals(nextWeeklySpent, targetTx.display_amount, 2);
           nextWeeklySec = subtractDecimals(nextWeeklySec, targetTx.display_secondary_amount, 2);
-        } else {
+        } else if (targetTx.type === "income") {
           nextWeeklyIncome = subtractDecimals(nextWeeklyIncome, targetTx.display_amount, 2);
         }
       }

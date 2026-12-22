@@ -1,4 +1,4 @@
-export type TransactionType = "expense" | "income";
+export type TransactionType = "expense" | "income" | "transfer";
 export type AccountType = "cash" | "bank" | "card" | "wallet";
 export type AnalyticsPeriod = "week" | "month" | "year";
 
@@ -54,7 +54,10 @@ export interface TransactionItem {
   account_id: string | null;
   account_name: string | null;
   account_icon: string | null;
-  category_id: string;
+  to_account_id: string | null;
+  to_account_name: string | null;
+  to_account_icon: string | null;
+  category_id: string | null;
   category_name: string;
   category_emoji: string;
   base_amount: string;

@@ -7,11 +7,14 @@ import { dismissKeyboard } from "@/lib/keyboard";
 import type { Account, AccountType, Category } from "@/types/api";
 
 interface AccountCategoryPickerProps {
+  mode?: "standard" | "transfer";
   accounts: Account[];
   categories: Category[];
   selectedAccountId: string | null;
+  selectedToAccountId?: string | null;
   selectedCategoryId: string;
   onSelectAccount: (accountId: string | null) => void;
+  onSelectToAccount?: (accountId: string | null) => void;
   onSelectCategory: (categoryId: string) => void;
   onClose: () => void;
 }
@@ -24,14 +27,18 @@ const ACCOUNT_TYPES: Array<{ value: AccountType; label: string; icon: string }> 
 ];
 
 export function AccountCategoryPicker({
+  mode = "standard",
   accounts,
   categories,
   selectedAccountId,
+  selectedToAccountId = null,
   selectedCategoryId,
   onSelectAccount,
+  onSelectToAccount,
   onSelectCategory,
   onClose,
 }: AccountCategoryPickerProps) {
+  const isTransfer = mode === "transfer";
   const { user } = useAuth();
   const primaryCurrency = user?.primary_currency ?? "INR";
 
@@ -72,7 +79,11 @@ export function AccountCategoryPicker({
         initial_balance: parsedBal.toFixed(2),
         is_default: accounts.length === 0,
       });
-      onSelectAccount(created.id);
+      if (isTransfer && selectedAccountId && onSelectToAccount) {
+        onSelectToAccount(created.id);
+      } else {
+        onSelectAccount(created.id);
+      }
       setNewName("");
       setNewBalance("");
       setShowAddAccount(false);
@@ -95,7 +106,7 @@ export function AccountCategoryPicker({
           Done
         </button>
         <span className="text-sm font-semibold text-neutral-950 dark:text-zinc-50">
-          Account &amp; Category
+          {isTransfer ? "From & To Accounts" : "Account & Category"}
         </span>
         <span className="w-12" />
       </div>
@@ -104,8 +115,8 @@ export function AccountCategoryPicker({
         {/* Accounts section */}
         <div>
           <div className="mb-2 flex items-center justify-between">
-            <p className="text-xs font-semibold uppercase tracking-wider text-neutral-400 dark:text-zinc-500">
-              Account
+            <p className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-zinc-400">
+              {isTransfer ? "From Account" : "Account"}
             </p>
             <button
               type="button"
@@ -188,18 +199,20 @@ export function AccountCategoryPicker({
           )}
 
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => onSelectAccount(null)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition ${
-                selectedAccountId === null
-                  ? "bg-[#0A0A0A] text-white dark:bg-zinc-100 dark:text-zinc-950"
-                  : "bg-[#F5F5F7] text-neutral-700 dark:bg-zinc-900 dark:text-zinc-300"
-              }`}
-            >
-              No Account
-              {selectedAccountId === null && <Check className="h-3.5 w-3.5" />}
-            </button>
+            {!isTransfer && (
+              <button
+                type="button"
+                onClick={() => onSelectAccount(null)}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition ${
+                  selectedAccountId === null
+                    ? "bg-[#0A0A0A] text-white dark:bg-zinc-100 dark:text-zinc-950"
+                    : "bg-[#F5F5F7] text-neutral-700 dark:bg-zinc-900 dark:text-zinc-300"
+                }`}
+              >
+                No Account
+                {selectedAccountId === null && <Check className="h-3.5 w-3.5" />}
+              </button>
+            )}
 
             {accounts.map((acc) => {
               const selected = acc.id === selectedAccountId;
@@ -220,7 +233,7 @@ export function AccountCategoryPicker({
                     className={`tabular-nums ${
                       selected
                         ? "text-neutral-300 dark:text-zinc-600"
-                        : "text-neutral-400 dark:text-zinc-500"
+                        : "text-neutral-500 dark:text-zinc-400"
                     }`}
                   >
                     {formatMoney(acc.current_balance, primaryCurrency)}
@@ -232,37 +245,87 @@ export function AccountCategoryPicker({
           </div>
         </div>
 
-        {/* Categories grid */}
-        <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-neutral-400 dark:text-zinc-500">
-            Category
-          </p>
-          <div className="grid grid-cols-3 gap-2">
-            {categories.map((cat) => {
-              const selected = cat.id === selectedCategoryId;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectCategory(cat.id);
-                    onClose();
-                  }}
-                  className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-2 py-3 text-center transition active:scale-95 ${
-                    selected
-                      ? "bg-[#0A0A0A] text-white dark:bg-zinc-100 dark:text-zinc-950"
-                      : "bg-[#F5F5F7] text-neutral-900 dark:bg-zinc-900 dark:text-zinc-100"
-                  }`}
-                >
-                  <span className="text-xl leading-none">{cat.emoji}</span>
-                  <span className="line-clamp-1 text-[11px] font-medium">
-                    {cat.name}
-                  </span>
-                </button>
-              );
-            })}
+        {isTransfer ? (
+          <div>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-zinc-400">
+              To Account
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {accounts.map((acc) => {
+                const selected = acc.id === selectedToAccountId;
+                const sameAsFrom = acc.id === selectedAccountId;
+                return (
+                  <button
+                    key={acc.id}
+                    type="button"
+                    disabled={sameAsFrom}
+                    onClick={() => {
+                      onSelectToAccount?.(acc.id);
+                      if (selectedAccountId && selectedAccountId !== acc.id) {
+                        onClose();
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition disabled:opacity-35 ${
+                      selected
+                        ? "bg-[#0A0A0A] text-white dark:bg-zinc-100 dark:text-zinc-950"
+                        : "bg-[#F5F5F7] text-neutral-700 dark:bg-zinc-900 dark:text-zinc-300"
+                    }`}
+                  >
+                    <span>{acc.icon}</span>
+                    <span>{acc.name}</span>
+                    <span
+                      className={`tabular-nums ${
+                        selected
+                          ? "text-neutral-300 dark:text-zinc-600"
+                          : "text-neutral-500 dark:text-zinc-400"
+                      }`}
+                    >
+                      {formatMoney(acc.current_balance, primaryCurrency)}
+                    </span>
+                    {selected && <Check className="h-3.5 w-3.5" />}
+                  </button>
+                );
+              })}
+            </div>
+            {accounts.length < 2 && (
+              <p className="mt-2.5 text-xs text-neutral-500 dark:text-zinc-400">
+                Add at least two accounts to transfer between them.
+              </p>
+            )}
           </div>
-        </div>
+        ) : (
+          /* Categories grid */
+          <div>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-zinc-400">
+              Category
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {categories.map((cat) => {
+                const selected = cat.id === selectedCategoryId;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectCategory(cat.id);
+                      onClose();
+                    }}
+                    className={`flex flex-col items-center justify-center gap-1 rounded-2xl px-2 py-3 text-center transition active:scale-95 ${
+                      selected
+                        ? "bg-[#0A0A0A] text-white dark:bg-zinc-100 dark:text-zinc-950"
+                        : "bg-[#F5F5F7] text-neutral-900 dark:bg-zinc-900 dark:text-zinc-100"
+                    }`}
+                  >
+                    <span className="text-xl leading-none">{cat.emoji}</span>
+                    <span className="line-clamp-1 text-[11px] font-medium">
+                      {cat.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

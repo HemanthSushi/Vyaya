@@ -45,6 +45,11 @@ async def create_category(
     current_user: User = Depends(get_current_user),
 ) -> CategoryResponse:
     """Create a custom category with native emoji."""
+    if payload.type == TransactionType.TRANSFER:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Categories can only be created for expense or income.",
+        )
     category = Category(
         user_id=current_user.id,
         name=payload.name,

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Drawer } from "vaul";
-import { ChevronDown, RefreshCw, Trash2 } from "lucide-react";
+import { RefreshCw, Trash2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import {
   useAccounts,
@@ -131,10 +131,16 @@ function TransactionSheetBody({
     () =>
       editingTransaction
         ? editingTransaction.account_id
-        : (accounts.find((a) => a.is_default)?.id ?? null)
+        : (accounts.find((a) => a.is_default)?.id ?? accounts[0]?.id ?? null)
+  );
+  const [toAccountId, setToAccountId] = useState<string | null>(
+    () => editingTransaction?.to_account_id ?? null
   );
   const [hasSelectedAccount, setHasSelectedAccount] = useState(
     Boolean(editingTransaction)
+  );
+  const [hasSelectedToAccount, setHasSelectedToAccount] = useState(
+    Boolean(editingTransaction?.to_account_id)
   );
   const [categoryId, setCategoryId] = useState<string>(
     () =>
@@ -152,15 +158,25 @@ function TransactionSheetBody({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const submitLockRef = useRef(false);
 
+  const isTransfer = txType === "transfer";
+
   const filteredCategories = useMemo(
-    () => allCategories.filter((cat) => cat.type === txType),
-    [allCategories, txType]
+    () => (isTransfer ? [] : allCategories.filter((cat) => cat.type === txType)),
+    [allCategories, isTransfer, txType]
   );
 
   const effectiveAccountId =
     !hasSelectedAccount && !editingTransaction && accountId === null
-      ? (accounts.find((a) => a.is_default)?.id ?? null)
+      ? (accounts.find((a) => a.is_default)?.id ?? accounts[0]?.id ?? null)
       : accountId;
+
+  const effectiveToAccountId = useMemo(() => {
+    if (!isTransfer) return null;
+    if (hasSelectedToAccount && toAccountId && toAccountId !== effectiveAccountId) {
+      return toAccountId;
+    }
+    return accounts.find((a) => a.id !== effectiveAccountId)?.id ?? null;
+  }, [accounts, effectiveAccountId, hasSelectedToAccount, isTransfer, toAccountId]);
 
   const effectiveCategoryId = filteredCategories.some((c) => c.id === categoryId)
     ? categoryId
@@ -178,15 +194,23 @@ function TransactionSheetBody({
 
   const selectedAccount =
     accounts.find((a) => a.id === effectiveAccountId) ?? null;
-  const selectedCategory =
-    filteredCategories.find((c) => c.id === effectiveCategoryId) ??
-    allCategories.find((c) => c.id === effectiveCategoryId) ??
-    null;
+  const selectedToAccount =
+    accounts.find((a) => a.id === effectiveToAccountId) ?? null;
+  const selectedCategory = isTransfer
+    ? null
+    : (filteredCategories.find((c) => c.id === effectiveCategoryId) ??
+      allCategories.find((c) => c.id === effectiveCategoryId) ??
+      null);
 
-  const handleToggleType = () => {
-    const nextType: TransactionType =
-      txType === "expense" ? "income" : "expense";
+  const handleSelectType = (nextType: TransactionType) => {
     setTxType(nextType);
+    if (nextType === "transfer") {
+      if (effectiveAccountId === null && accounts.length > 0) {
+        const fallbackFrom = accounts.find((a) => a.is_default)?.id ?? accounts[0].id;
+        setAccountId(fallbackFrom);
+      }
+      return;
+    }
     const firstMatch = allCategories.find((c) => c.type === nextType);
     if (firstMatch) setCategoryId(firstMatch.id);
   };
@@ -205,7 +229,18 @@ function TransactionSheetBody({
     if (submitLockRef.current || createTx.isPending || updateTx.isPending) {
       return;
     }
-    if (!user || !selectedCategory || amountUnits <= 0n) return;
+    if (!user || amountUnits <= 0n) return;
+    if (isTransfer) {
+      if (
+        !selectedAccount ||
+        !selectedToAccount ||
+        selectedAccount.id === selectedToAccount.id
+      ) {
+        return;
+      }
+    } else if (!selectedCategory) {
+      return;
+    }
     dismissKeyboard();
     submitLockRef.current = true;
     const parsedDate = new Date(dateTimeLocal);
@@ -223,9 +258,10 @@ function TransactionSheetBody({
         {
           id: editingTransaction.id,
           type: txType,
-          category_id: selectedCategory.id,
+          category_id: isTransfer ? null : selectedCategory?.id ?? null,
           account_id: effectiveAccountId,
-          clear_account: effectiveAccountId === null,
+          to_account_id: isTransfer ? effectiveToAccountId : null,
+          clear_account: !isTransfer && effectiveAccountId === null,
           base_amount: normalizedBaseAmount,
           base_currency: inputCurrency,
           secondary_currency: targetCurrency,
@@ -235,6 +271,7 @@ function TransactionSheetBody({
             user,
             category: selectedCategory,
             account: selectedAccount,
+            toAccount: selectedToAccount,
             rate: effectiveRate,
           },
         },
@@ -255,8 +292,9 @@ function TransactionSheetBody({
       createTx.mutate(
         {
           type: txType,
-          category_id: selectedCategory.id,
+          category_id: isTransfer ? null : selectedCategory?.id ?? null,
           account_id: effectiveAccountId,
+          to_account_id: isTransfer ? effectiveToAccountId : null,
           base_amount: normalizedBaseAmount,
           base_currency: inputCurrency,
           secondary_currency: targetCurrency,
@@ -266,6 +304,7 @@ function TransactionSheetBody({
             user,
             category: selectedCategory,
             account: selectedAccount,
+            toAccount: selectedToAccount,
             rate: effectiveRate,
           },
         },
@@ -297,7 +336,13 @@ function TransactionSheetBody({
 
   const canSave =
     amountUnits > 0n &&
-    Boolean(selectedCategory) &&
+    (isTransfer
+      ? Boolean(
+          selectedAccount &&
+            selectedToAccount &&
+            selectedAccount.id !== selectedToAccount.id
+        )
+      : Boolean(selectedCategory)) &&
     !createTx.isPending &&
     !updateTx.isPending;
 
@@ -306,13 +351,24 @@ function TransactionSheetBody({
       {showPicker ? (
         <div className="px-5 pb-safe">
           <AccountCategoryPicker
+            mode={isTransfer ? "transfer" : "standard"}
             accounts={accounts}
             categories={filteredCategories}
             selectedAccountId={effectiveAccountId}
+            selectedToAccountId={effectiveToAccountId}
             selectedCategoryId={effectiveCategoryId}
             onSelectAccount={(nextId) => {
               setHasSelectedAccount(true);
               setAccountId(nextId);
+              if (isTransfer && nextId && nextId === effectiveToAccountId) {
+                const other = accounts.find((a) => a.id !== nextId)?.id ?? null;
+                setHasSelectedToAccount(Boolean(other));
+                setToAccountId(other);
+              }
+            }}
+            onSelectToAccount={(nextId) => {
+              setHasSelectedToAccount(true);
+              setToAccountId(nextId);
             }}
             onSelectCategory={setCategoryId}
             onClose={() => setShowPicker(false)}
@@ -320,47 +376,64 @@ function TransactionSheetBody({
         </div>
       ) : (
         <>
-              {/* Top Header: Cancel | Expense/Income | Delete (edit) */}
-              <header className="flex items-center justify-between px-5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => onOpenChange(false)}
-                  className="w-16 text-left text-sm font-normal text-neutral-500 transition hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-                >
-                  Cancel
-                </button>
+              {/* Top Header: Cancel | Delete (edit) + Type Segmented Pill */}
+              <div className="space-y-2.5 px-5 pt-1">
+                <header className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => onOpenChange(false)}
+                    className="w-16 text-left text-sm font-normal text-neutral-500 transition hover:text-neutral-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                  >
+                    Cancel
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={handleToggleType}
-                  className={`inline-flex items-center gap-1 text-sm font-semibold capitalize transition ${
-                    txType === "income"
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-neutral-950 dark:text-zinc-50"
-                  }`}
-                >
-                  <span>{txType}</span>
-                  <ChevronDown className="h-3.5 w-3.5 text-neutral-500 dark:text-zinc-400" />
-                </button>
+                  <span className="text-sm font-semibold capitalize text-neutral-950 dark:text-zinc-50">
+                    {editingTransaction ? `Edit ${txType}` : txType}
+                  </span>
 
-                <div className="flex w-16 justify-end">
-                  {editingTransaction && (
-                    <button
-                      type="button"
-                      onClick={handleDelete}
-                      aria-label="Delete transaction"
-                      className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition ${
-                        confirmDelete
-                          ? "bg-red-600 text-white"
-                          : "text-red-500 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50"
-                      }`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      {confirmDelete && <span>Delete</span>}
-                    </button>
-                  )}
+                  <div className="flex w-16 justify-end">
+                    {editingTransaction && (
+                      <button
+                        type="button"
+                        onClick={handleDelete}
+                        aria-label="Delete transaction"
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition ${
+                          confirmDelete
+                            ? "bg-red-600 text-white"
+                            : "text-red-500 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50"
+                        }`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {confirmDelete && <span>Delete</span>}
+                      </button>
+                    )}
+                  </div>
+                </header>
+
+                <div className="mx-auto grid max-w-[260px] grid-cols-3 rounded-full bg-[#F5F5F7] p-1 dark:bg-zinc-900">
+                  {(["expense", "income", "transfer"] as const).map((t) => {
+                    const active = txType === t;
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => handleSelectType(t)}
+                        className={`rounded-full py-1 text-xs font-semibold capitalize transition ${
+                          active
+                            ? t === "income"
+                              ? "bg-white text-emerald-700 shadow-xs dark:bg-zinc-800 dark:text-emerald-400"
+                              : t === "transfer"
+                                ? "bg-white text-sky-700 shadow-xs dark:bg-zinc-800 dark:text-sky-400"
+                                : "bg-white text-neutral-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-50"
+                            : "text-neutral-500 hover:text-neutral-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+                        }`}
+                      >
+                        {t}
+                      </button>
+                    );
+                  })}
                 </div>
-              </header>
+              </div>
 
               {/* Center Live Dual-Currency Display + Swap Button */}
               <div className="relative flex min-h-[112px] flex-1 flex-col items-center justify-center px-5">
@@ -377,7 +450,9 @@ function TransactionSheetBody({
                       className={`text-[46px] font-medium leading-none tracking-tight ${
                         txType === "income"
                           ? "text-emerald-600 dark:text-emerald-400"
-                          : "text-neutral-950 dark:text-zinc-50"
+                          : isTransfer
+                            ? "text-sky-700 dark:text-sky-400"
+                            : "text-neutral-950 dark:text-zinc-50"
                       }`}
                     >
                       {amountStr}
@@ -444,13 +519,19 @@ function TransactionSheetBody({
                     <span className="truncate">
                       {selectedAccount
                         ? `${selectedAccount.icon} ${selectedAccount.name}`
-                        : "No Account"}
+                        : isTransfer
+                          ? "From Account"
+                          : "No Account"}
                     </span>
                     <span className="text-neutral-500 dark:text-zinc-400">→</span>
                     <span className="truncate">
-                      {selectedCategory
-                        ? `${selectedCategory.emoji} ${selectedCategory.name}`
-                        : "Category"}
+                      {isTransfer
+                        ? selectedToAccount
+                          ? `${selectedToAccount.icon} ${selectedToAccount.name}`
+                          : "To Account"
+                        : selectedCategory
+                          ? `${selectedCategory.emoji} ${selectedCategory.name}`
+                          : "Category"}
                     </span>
                   </button>
 

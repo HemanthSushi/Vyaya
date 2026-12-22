@@ -119,7 +119,11 @@ async def build_monthly_pdf_statement(
 
     stmt = (
         select(Transaction)
-        .options(selectinload(Transaction.category), selectinload(Transaction.account))
+        .options(
+            selectinload(Transaction.category),
+            selectinload(Transaction.account),
+            selectinload(Transaction.to_account),
+        )
         .where(
             Transaction.user_id == user.id,
             Transaction.transacted_at >= month_start_local.astimezone(UTC),
@@ -191,8 +195,15 @@ async def build_monthly_pdf_statement(
         p_amt, p_curr, s_amt, s_curr = await resolve_primary_secondary_amounts(
             db, redis, row, user
         )
-        cat_name = _pdf_safe_text(row.category.name) or "Category"
-        acc_name = _pdf_safe_text(row.account.name) if row.account else "—"
+        is_transfer = row.type == TransactionType.TRANSFER
+        if is_transfer:
+            src_name = _pdf_safe_text(row.account.name) if row.account else "Account"
+            dst_name = _pdf_safe_text(row.to_account.name) if row.to_account else "Account"
+            cat_name = "Transfer"
+            acc_name = f"{src_name} -> {dst_name}"
+        else:
+            cat_name = _pdf_safe_text(row.category.name) if row.category else "Category"
+            acc_name = _pdf_safe_text(row.account.name) if row.account else "—"
         note_text = _pdf_safe_text(row.note) or "—"
         if len(note_text) > 34:
             note_text = f"{note_text[:31]}..."
@@ -214,7 +225,7 @@ async def build_monthly_pdf_statement(
             total_income += p_amt
             total_income_sec += summary_sec_amt
             income_count += 1
-        else:
+        elif not is_transfer:
             total_spent += p_amt
             total_spent_sec += summary_sec_amt
             expense_count += 1
@@ -222,7 +233,7 @@ async def build_monthly_pdf_statement(
             category_totals[cat_name] = (prev_cnt + 1, prev_sum + p_amt)
 
         local_dt = row.transacted_at.astimezone(zone)
-        sign = "+" if is_income else "-"
+        sign = "" if is_transfer else ("+" if is_income else "-")
         row_idx = len(ledger_rows)
         if is_income:
             income_row_indices.append(row_idx)
@@ -244,7 +255,7 @@ async def build_monthly_pdf_statement(
                 ),
                 Paragraph(
                     f"{sign}{p_curr} {p_amt:,.2f}",
-                    cell_right_income if is_income else cell_right,
+                    cell_right_income if is_income else (cell_right_sec if is_transfer else cell_right),
                 ),
                 Paragraph(f"{s_curr} {s_amt:,.2f}", cell_right_sec),
             ]

@@ -13,6 +13,7 @@ export function TransactionRow({
   isLast = false,
 }: TransactionRowProps) {
   const isIncome = transaction.type === "income";
+  const isTransfer = transaction.type === "transfer";
   const timeLabel = new Date(transaction.transacted_at).toLocaleTimeString(
     "en-US",
     { hour: "numeric", minute: "2-digit" }
@@ -51,7 +52,9 @@ export function TransactionRow({
             className={`text-[15px] font-medium tabular-nums ${
               isIncome
                 ? "text-emerald-700 dark:text-emerald-400"
-                : "text-neutral-950 dark:text-zinc-50"
+                : isTransfer
+                  ? "text-sky-700 dark:text-sky-400"
+                  : "text-neutral-950 dark:text-zinc-50"
             }`}
           >
             {formatMoney(transaction.display_amount, transaction.display_currency)}
@@ -60,7 +63,9 @@ export function TransactionRow({
             className={`mt-0.5 text-xs tabular-nums ${
               isIncome
                 ? "text-emerald-700 dark:text-emerald-400"
-                : "text-neutral-500 dark:text-zinc-400"
+                : isTransfer
+                  ? "text-neutral-500 dark:text-zinc-400"
+                  : "text-neutral-500 dark:text-zinc-400"
             }`}
           >
             {formatMoney(

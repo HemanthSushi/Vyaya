@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
-from app.core.database import get_db
+from app.core.database import get_db, run_parallel_reads
 from app.core.redis import get_redis
 from app.models.account import Account
 from app.models.enums import TransactionType
@@ -62,15 +62,21 @@ async def _account_deltas(
     rate_cache: dict[tuple[str, str], Decimal],
     account_id: uuid.UUID | None = None,
 ) -> dict[uuid.UUID, Decimal]:
-    """Compute net (income - expense) per account in user.primary_currency."""
-    filters = [
+    """Compute net (income + incoming transfers - expense - outgoing transfers) per account."""
+    out_filters = [
         Transaction.user_id == user.id,
         Transaction.account_id.is_not(None),
     ]
+    in_filters = [
+        Transaction.user_id == user.id,
+        Transaction.type == TransactionType.TRANSFER,
+        Transaction.to_account_id.is_not(None),
+    ]
     if account_id is not None:
-        filters.append(Transaction.account_id == account_id)
+        out_filters.append(Transaction.account_id == account_id)
+        in_filters.append(Transaction.to_account_id == account_id)
 
-    stmt = (
+    out_stmt = (
         select(
             Transaction.account_id,
             Transaction.type,
@@ -79,7 +85,7 @@ async def _account_deltas(
             func.coalesce(func.sum(Transaction.base_amount), Decimal("0.00")),
             func.coalesce(func.sum(Transaction.converted_amount), Decimal("0.00")),
         )
-        .where(*filters)
+        .where(*out_filters)
         .group_by(
             Transaction.account_id,
             Transaction.type,
@@ -87,9 +93,27 @@ async def _account_deltas(
             Transaction.secondary_currency,
         )
     )
-    rows = (await db.execute(stmt)).all()
+    in_stmt = (
+        select(
+            Transaction.to_account_id,
+            Transaction.base_currency,
+            Transaction.secondary_currency,
+            func.coalesce(func.sum(Transaction.base_amount), Decimal("0.00")),
+            func.coalesce(func.sum(Transaction.converted_amount), Decimal("0.00")),
+        )
+        .where(*in_filters)
+        .group_by(
+            Transaction.to_account_id,
+            Transaction.base_currency,
+            Transaction.secondary_currency,
+        )
+    )
+    out_res, in_res = await run_parallel_reads(
+        lambda s: s.execute(out_stmt),
+        lambda s: s.execute(in_stmt),
+    )
     deltas: dict[uuid.UUID, Decimal] = {}
-    for acc_id, tx_type, base_curr, sec_curr, sum_base, sum_conv in rows:
+    for acc_id, tx_type, base_curr, sec_curr, sum_base, sum_conv in out_res.all():
         if acc_id is None:
             continue
         amt = await _amount_in_primary(
@@ -104,6 +128,21 @@ async def _account_deltas(
         )
         signed = amt if tx_type == TransactionType.INCOME else -amt
         deltas[acc_id] = deltas.get(acc_id, Decimal("0.00")) + signed
+
+    for to_acc_id, base_curr, sec_curr, sum_base, sum_conv in in_res.all():
+        if to_acc_id is None:
+            continue
+        amt = await _amount_in_primary(
+            db,
+            redis,
+            sum_base,
+            base_curr,
+            sum_conv,
+            sec_curr,
+            user.primary_currency,
+            rate_cache,
+        )
+        deltas[to_acc_id] = deltas.get(to_acc_id, Decimal("0.00")) + amt
     return deltas
 
 

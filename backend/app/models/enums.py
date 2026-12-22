@@ -11,3 +11,4 @@ class AccountType(str, enum.Enum):
 class TransactionType(str, enum.Enum):
     EXPENSE = "expense"
     INCOME = "income"
+    TRANSFER = "transfer"

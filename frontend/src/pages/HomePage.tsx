@@ -105,7 +105,7 @@ export function HomePage() {
               No transactions yet
             </p>
             <p className="mt-1 text-sm text-neutral-500 dark:text-zinc-400">
-              Tap + to log your first expense or income in {primaryCurrency}.
+              Tap + to log your first expense, income, or transfer in {primaryCurrency}.
             </p>
           </div>
         )}

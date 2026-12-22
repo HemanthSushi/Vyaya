@@ -12,8 +12,9 @@ _CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 
 class TransactionCreateRequest(BaseModel):
     type: TransactionType
-    category_id: uuid.UUID
+    category_id: uuid.UUID | None = None
     account_id: uuid.UUID | None = None
+    to_account_id: uuid.UUID | None = None
     base_amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
     base_currency: str | None = Field(default=None, min_length=3, max_length=3)
     secondary_currency: str | None = Field(default=None, min_length=3, max_length=3)
@@ -43,6 +44,7 @@ class TransactionUpdateRequest(BaseModel):
     type: TransactionType | None = None
     category_id: uuid.UUID | None = None
     account_id: uuid.UUID | None = None
+    to_account_id: uuid.UUID | None = None
     clear_account: bool = False
     base_amount: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=2)
     base_currency: str | None = Field(default=None, min_length=3, max_length=3)
@@ -75,7 +77,10 @@ class TransactionResponse(BaseModel):
     account_id: uuid.UUID | None
     account_name: str | None
     account_icon: str | None
-    category_id: uuid.UUID
+    to_account_id: uuid.UUID | None = None
+    to_account_name: str | None = None
+    to_account_icon: str | None = None
+    category_id: uuid.UUID | None
     category_name: str
     category_emoji: str
     base_amount: Decimal

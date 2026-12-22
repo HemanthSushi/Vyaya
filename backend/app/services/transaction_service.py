@@ -87,15 +87,27 @@ async def _to_transaction_response(
     disp_amt, disp_curr, disp_sec_amt, disp_sec_curr = await resolve_primary_secondary_amounts(
         db, redis, tx, user, rate_cache=rate_cache
     )
+    if tx.type == TransactionType.TRANSFER:
+        src_name = tx.account.name if tx.account else "Account"
+        dst_name = tx.to_account.name if tx.to_account else "Account"
+        category_name = f"{src_name} → {dst_name}"
+        category_emoji = "⇄"
+    else:
+        category_name = tx.category.name if tx.category else "Category"
+        category_emoji = tx.category.emoji if tx.category else "🏷️"
+
     return TransactionResponse(
         id=tx.id,
         type=tx.type,
         account_id=tx.account_id,
         account_name=tx.account.name if tx.account else None,
         account_icon=tx.account.icon if tx.account else None,
+        to_account_id=tx.to_account_id,
+        to_account_name=tx.to_account.name if tx.to_account else None,
+        to_account_icon=tx.to_account.icon if tx.to_account else None,
         category_id=tx.category_id,
-        category_name=tx.category.name,
-        category_emoji=tx.category.emoji,
+        category_name=category_name,
+        category_emoji=category_emoji,
         base_amount=tx.base_amount,
         base_currency=tx.base_currency,
         converted_amount=tx.converted_amount,
@@ -147,6 +159,7 @@ async def get_transaction_feed(
         )
         .where(
             Transaction.user_id == user.id,
+            Transaction.type != TransactionType.TRANSFER,
             Transaction.transacted_at >= week_start_utc,
             Transaction.transacted_at < week_end_utc,
         )
@@ -162,7 +175,11 @@ async def get_transaction_feed(
 
     feed_stmt = (
         select(Transaction, func.count().over().label("_total_count"))
-        .options(joinedload(Transaction.category), joinedload(Transaction.account))
+        .options(
+            joinedload(Transaction.category),
+            joinedload(Transaction.account),
+            joinedload(Transaction.to_account),
+        )
         .where(*base_filter)
         .order_by(desc(Transaction.transacted_at), desc(Transaction.created_at))
         .offset(offset)
@@ -318,15 +335,54 @@ def _infer_target_currency(
     return user.primary_currency
 
 
+async def _validate_transfer_accounts(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    from_account_id: uuid.UUID | None,
+    to_account_id: uuid.UUID | None,
+) -> tuple[Account, Account]:
+    if from_account_id is None or to_account_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Both source and destination accounts are required for a transfer.",
+        )
+    if from_account_id == to_account_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Source and destination accounts must be different.",
+        )
+    from_acc = await _validate_account(db, user_id, from_account_id)
+    to_acc = await _validate_account(db, user_id, to_account_id)
+    if from_acc is None or to_acc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+    return from_acc, to_acc
+
+
 async def create_transaction(
     db: AsyncSession,
     redis: aioredis.Redis,
     user: User,
     payload: TransactionCreateRequest,
 ) -> TransactionResponse:
-    """Create a transaction with an immutable dual-currency exchange-rate snapshot."""
-    category = await _validate_category(db, user.id, payload.category_id, payload.type)
-    account = await _validate_account(db, user.id, payload.account_id)
+    """Create an expense, income, or between-account transfer with a locked rate snapshot."""
+    if payload.type == TransactionType.TRANSFER:
+        from_acc, to_acc = await _validate_transfer_accounts(
+            db, user.id, payload.account_id, payload.to_account_id
+        )
+        account_id_val: uuid.UUID | None = from_acc.id
+        to_account_id_val: uuid.UUID | None = to_acc.id
+        category_id_val: uuid.UUID | None = None
+    else:
+        if payload.category_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Category is required for expense and income entries.",
+            )
+        category = await _validate_category(db, user.id, payload.category_id, payload.type)
+        account = await _validate_account(db, user.id, payload.account_id)
+        account_id_val = account.id if account else None
+        to_account_id_val = None
+        category_id_val = category.id
 
     base_curr = payload.base_currency or user.primary_currency
     sec_curr = _infer_target_currency(base_curr, payload.secondary_currency, user)
@@ -336,8 +392,9 @@ async def create_transaction(
 
     tx = Transaction(
         user_id=user.id,
-        account_id=account.id if account else None,
-        category_id=category.id,
+        account_id=account_id_val,
+        to_account_id=to_account_id_val,
+        category_id=category_id_val,
         type=payload.type,
         base_amount=quantize_amount(payload.base_amount, 2),
         base_currency=base_curr,
@@ -352,7 +409,11 @@ async def create_transaction(
 
     refreshed = await db.scalar(
         select(Transaction)
-        .options(joinedload(Transaction.category), joinedload(Transaction.account))
+        .options(
+            joinedload(Transaction.category),
+            joinedload(Transaction.account),
+            joinedload(Transaction.to_account),
+        )
         .where(Transaction.id == tx.id)
     )
     if refreshed is None:
@@ -373,24 +434,49 @@ async def update_transaction(
     """Update a transaction, preserving its rate snapshot unless amount/currencies change."""
     tx = await db.scalar(
         select(Transaction)
-        .options(joinedload(Transaction.category), joinedload(Transaction.account))
+        .options(
+            joinedload(Transaction.category),
+            joinedload(Transaction.account),
+            joinedload(Transaction.to_account),
+        )
         .where(Transaction.id == transaction_id, Transaction.user_id == user.id)
     )
     if tx is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found.")
 
     target_type = payload.type or tx.type
-    target_category_id = payload.category_id or tx.category_id
-    if payload.type is not None or payload.category_id is not None:
-        await _validate_category(db, user.id, target_category_id, target_type)
-        tx.type = target_type
-        tx.category_id = target_category_id
+    if target_type == TransactionType.TRANSFER:
+        target_from = None if payload.clear_account else (payload.account_id or tx.account_id)
+        target_to = payload.to_account_id or tx.to_account_id
+        from_acc, to_acc = await _validate_transfer_accounts(
+            db, user.id, target_from, target_to
+        )
+        tx.type = TransactionType.TRANSFER
+        tx.account_id = from_acc.id
+        tx.to_account_id = to_acc.id
+        tx.category_id = None
+    else:
+        target_category_id = payload.category_id or tx.category_id
+        if target_category_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Category is required for expense and income entries.",
+            )
+        if (
+            payload.type is not None
+            or payload.category_id is not None
+            or tx.type == TransactionType.TRANSFER
+        ):
+            await _validate_category(db, user.id, target_category_id, target_type)
+            tx.type = target_type
+            tx.category_id = target_category_id
+        tx.to_account_id = None
 
-    if payload.clear_account:
-        tx.account_id = None
-    elif payload.account_id is not None:
-        await _validate_account(db, user.id, payload.account_id)
-        tx.account_id = payload.account_id
+        if payload.clear_account:
+            tx.account_id = None
+        elif payload.account_id is not None:
+            await _validate_account(db, user.id, payload.account_id)
+            tx.account_id = payload.account_id
 
     if payload.note is not None:
         tx.note = payload.note
@@ -425,7 +511,11 @@ async def update_transaction(
     await db.commit()
     refreshed = await db.scalar(
         select(Transaction)
-        .options(joinedload(Transaction.category), joinedload(Transaction.account))
+        .options(
+            joinedload(Transaction.category),
+            joinedload(Transaction.account),
+            joinedload(Transaction.to_account),
+        )
         .where(Transaction.id == tx.id)
     )
     if refreshed is None:

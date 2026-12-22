@@ -28,14 +28,19 @@ if TYPE_CHECKING:
 
 
 class Transaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Expense or income entry storing an immutable dual-currency rate snapshot."""
+    """Expense, income, or between-account transfer storing a dual-currency rate snapshot."""
 
     __tablename__ = "transactions"
     __table_args__ = (
         Index("ix_transactions_user_transacted_at", "user_id", "transacted_at"),
+        Index("ix_transactions_to_account_id", "to_account_id"),
         CheckConstraint("base_amount > 0", name="base_amount_positive"),
         CheckConstraint("converted_amount >= 0", name="converted_amount_non_negative"),
         CheckConstraint("exchange_rate_used > 0", name="exchange_rate_positive"),
+        CheckConstraint(
+            "type <> 'transfer' OR (account_id IS NOT NULL AND to_account_id IS NOT NULL AND account_id <> to_account_id)",
+            name="transfer_accounts",
+        ),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -48,10 +53,15 @@ class Transaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("accounts.id", ondelete="SET NULL"),
         nullable=True,
     )
-    category_id: Mapped[uuid.UUID] = mapped_column(
+    to_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("accounts.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    category_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("categories.id", ondelete="RESTRICT"),
-        nullable=False,
+        nullable=True,
     )
     type: Mapped[TransactionType] = mapped_column(
         SAEnum(
@@ -74,5 +84,11 @@ class Transaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     user: Mapped["User"] = relationship(back_populates="transactions")
-    account: Mapped["Account | None"] = relationship(back_populates="transactions")
-    category: Mapped["Category"] = relationship(back_populates="transactions")
+    account: Mapped["Account | None"] = relationship(
+        back_populates="transactions",
+        foreign_keys=[account_id],
+    )
+    to_account: Mapped["Account | None"] = relationship(
+        foreign_keys=[to_account_id],
+    )
+    category: Mapped["Category | None"] = relationship(back_populates="transactions")
